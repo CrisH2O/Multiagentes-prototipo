@@ -17,3 +17,9 @@ dependencies = [
 dev = [
     "pytest>=7",
 ]
+# Supervisión con OpenClaw: solo el servidor MCP (Agentes/mcp_agrimas.py).
+# NO se instala con `uv sync`; pedirlo con `uv sync --group openclaw`.
+# Funciona con mcp 1.x (FastMCP) y 2.x (MCPServer). El cliente HTTP usa urllib.
+openclaw = [
+    "mcp>=1.0",
+]
