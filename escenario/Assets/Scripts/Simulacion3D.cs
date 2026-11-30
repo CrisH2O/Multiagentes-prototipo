@@ -777,6 +777,13 @@ public class Simulacion3D : MonoBehaviour
             }
         }
 
+        // El menu ya no pide obstaculos: el relieve del terreno es el unico
+        // accidente. Si el servidor devolviera alguno, no se dibuja.
+        if (obstaculosSolicitados <= 0)
+        {
+            return;
+        }
+
         if (respuesta == null || respuesta.obstacles == null ||
             contenedorObstaculos == null)
         {

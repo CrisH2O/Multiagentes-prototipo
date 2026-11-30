@@ -439,7 +439,7 @@ def guardar_payload() -> None:
         terreno=TERRENO,
         n=CUADRICULA,
         n_agentes=3,
-        obstaculos=140,
+        obstaculos=0,
         semilla=SEMILLA,
         costales=16,
         estrategia="greedy",
