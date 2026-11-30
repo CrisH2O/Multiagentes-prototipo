@@ -4,6 +4,7 @@ Produce, a partir de la MISMA elevación que usa el modelo multiagente
 (`Agentes/escenarios.py`), los archivos que Unity importa como assets:
 
   escenario/Assets/Texturas/heightmap_colinas.png    Mapa de alturas (513x513)
+  escenario/Assets/StreamingAssets/terrenos/*.png    Copia para el relieve en runtime
   escenario/Assets/Texturas/cesped.png               Textura de pasto (tileable)
   escenario/Assets/Texturas/tierra.png               Textura de tierra (tileable)
   escenario/Assets/Modelos/Tractor.obj + .mtl        Malla importable del tractor
@@ -25,6 +26,7 @@ ASSETS = RAIZ / "escenario" / "Assets"
 TEXTURAS = ASSETS / "Texturas"
 MODELOS = ASSETS / "Modelos"
 STREAMING = ASSETS / "StreamingAssets"
+STREAMING_TERRENOS = STREAMING / "terrenos"
 
 sys.path.insert(0, str(RAIZ / "Agentes"))
 import escenarios  # noqa: E402
@@ -455,10 +457,14 @@ def main() -> None:
     TEXTURAS.mkdir(parents=True, exist_ok=True)
     MODELOS.mkdir(parents=True, exist_ok=True)
     STREAMING.mkdir(parents=True, exist_ok=True)
+    STREAMING_TERRENOS.mkdir(parents=True, exist_ok=True)
 
     for nombre_terreno in ("plano", "colinas", "montanoso"):
         alturas = generar_mapa_alturas(nombre_terreno)
-        guardar_alturas(alturas, TEXTURAS / f"heightmap_{nombre_terreno}.png")
+        archivo = f"heightmap_{nombre_terreno}.png"
+        guardar_alturas(alturas, TEXTURAS / archivo)
+        # Copia que RelieveTerreno lee en tiempo de ejecución.
+        guardar_alturas(alturas, STREAMING_TERRENOS / archivo)
 
     alturas = generar_mapa_alturas()
     print(f"heightmap: {RESOLUCION}x{RESOLUCION}  "

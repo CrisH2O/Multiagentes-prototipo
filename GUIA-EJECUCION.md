@@ -208,7 +208,7 @@ La conexión entre Unity y Python usa el servidor local `http://127.0.0.1:5057`.
 
 1. Vuelve a Unity y confirma que `Campo3D` es la escena activa.
 2. Pulsa **Play** en la parte superior del editor.
-3. En el menú del juego, elige el terreno, la cantidad de tractores (de 1 a 8), los obstáculos y la estrategia. Las estrategias son **Planificador**, **Zigzag (base)** y **BA\* 3D** (boustrophedon con clusters K-Means y A\* 3D).
+3. En el menú del juego, elige el terreno y la cantidad de tractores (de 1 a 4). El relieve del terreno (plano, colinas o montañoso) se genera al arrancar: las colinas y montañas ya no son decorativas, forman parte del campo. Las estrategias son **Planificador**, **Zigzag (base)** y **BA\* 3D** (boustrophedon con clusters K-Means y A\* 3D).
 4. Pulsa **COMENZAR**.
 5. Unity solicita a Python los datos del escenario y la simulación; Python calcula los fotogramas y Unity los reproduce. Espera a que cargue si el escenario o el número de tractores hace que el cálculo tarde.
 6. Para finalizar la sesión de juego, pulsa **Play** otra vez. Para parar el servidor Python, ve a su ventana de PowerShell y pulsa **Ctrl+C**.
