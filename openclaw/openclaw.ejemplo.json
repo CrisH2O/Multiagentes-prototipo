@@ -1,0 +1,54 @@
+{
+  "agents": {
+    "ownership": "explicit",
+    "entries": {
+      "main": {
+        "tools": {
+          "deny": ["agrimas-operador__*"]
+        }
+      },
+      "agrimas-operador": {
+        "name": "AgriMAS operador",
+        "workspace": "~/.openclaw/workspace-agrimas-operador",
+        "skills": ["agrimas"],
+        "tools": {
+          "allow": ["agrimas-operador__*"],
+          "deny": ["exec", "process", "write", "edit", "apply_patch", "browser"]
+        }
+      }
+    }
+  },
+  "bindings": [
+    { "agentId": "agrimas-operador", "match": { "channel": "telegram", "accountId": "operador" } }
+  ],
+  "channels": {
+    "telegram": {
+      "enabled": true,
+      "groupPolicy": "disabled",
+      "accounts": {
+        "operador": {
+          "botToken": "${TELEGRAM_BOT_TOKEN_OPERADOR}",
+          "dmPolicy": "allowlist",
+          "allowFrom": ["tg:111111111"]
+        }
+      }
+    }
+  },
+  "mcp": {
+    "servers": {
+      "agrimas-operador": {
+        "command": "C:/ruta/al/repo/.venv/Scripts/python.exe",
+        "args": ["C:/ruta/al/repo/Agentes/mcp_agrimas.py"],
+        "env": {
+          "AGRIMAS_API_URL": "http://127.0.0.1:5058",
+          "AGRIMAS_TOKEN": "${AGRIMAS_TOKEN_OPERADOR}"
+        }
+      }
+    }
+  },
+  "skills": {
+    "load": {
+      "extraDirs": ["C:/ruta/al/repo/openclaw/skills"]
+    }
+  }
+}

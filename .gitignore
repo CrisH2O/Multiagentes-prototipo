@@ -64,3 +64,6 @@ escenario/.plastic/
 resultados/vivo/
 # Tokens reales de la API en vivo (solo se versiona tokens.ejemplo.json)
 Agentes/config/tokens.json
+# Configuracion real de OpenClaw (solo se versionan las plantillas *.ejemplo)
+openclaw/openclaw.json
+openclaw/.env
