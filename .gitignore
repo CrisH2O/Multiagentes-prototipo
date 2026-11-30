@@ -59,3 +59,8 @@ escenario/.plastic/
 **/.DS_Store
 .uv-cache/
 .mplcache/
+
+# ===== Supervision en vivo (bitacora local de comandos) =====
+resultados/vivo/
+# Tokens reales de la API en vivo (solo se versiona tokens.ejemplo.json)
+Agentes/config/tokens.json

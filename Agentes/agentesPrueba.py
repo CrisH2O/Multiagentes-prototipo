@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 import sys
 import threading
 import time
@@ -65,6 +66,36 @@ class TractorAgent:
         planes = getattr(model, "planes_zigzag", None)
         self.plan = planes[identifier] if planes and identifier < len(planes) else []
         self.plan_idx = 0
+        # Supervisión en vivo: pausa ordenada desde la API (servidor_vivo.py)
+        self.estado_previo = None
+        self.motivo_pausa = None
+
+    def pausar(self, motivo):
+        """Detiene al tractor en su celda. Devuelve False si no se puede."""
+        if self.state in ("TERMINADO", "PAUSADO"):
+            return False
+        self.estado_previo = self.state
+        self.state = "PAUSADO"
+        self.motivo_pausa = motivo
+        # Libera la celda reclamada para que otro tractor pueda tomarla
+        self.target_pos = None
+        self.model.registrar_evento(
+            "pausa", self.id, motivo=motivo, estado_previo=self.estado_previo
+        )
+        return True
+
+    def reanudar(self):
+        """Regresa al estado anterior a la pausa. False si no estaba pausado."""
+        if self.state != "PAUSADO":
+            return False
+        motivo = self.motivo_pausa
+        self.state = self.estado_previo or "SEMBRANDO"
+        self.estado_previo = None
+        self.motivo_pausa = None
+        self.model.registrar_evento(
+            "reanudacion", self.id, motivo_pausa=motivo, estado=self.state
+        )
+        return True
 
     @property
     def pos(self):
@@ -134,6 +165,10 @@ class TractorAgent:
         return path[0] if path else None
 
     def step(self):
+        # Un tractor pausado no se mueve ni siembra, pero sigue ocupando su
+        # celda: find_next_step lo cuenta en `occupied` y los demás lo rodean.
+        if self.state == "PAUSADO":
+            return
         if self.model.estrategia == "zigzag":
             self._step_zigzag()
         else:
@@ -326,6 +361,132 @@ class FarmingModel:
         self.current_tick_planted = []
         self.frames = []
         self.tick = 0
+        # Avance tick a tick (paso) y supervisión en vivo
+        self.celdas_sembrables = self.remaining_to_seed
+        self.idle_ticks = 0
+        self.terminado = False
+        self.detenido = False
+        self.motivo_paro = None
+        self.eventos = []
+        self._pausados_por_paro = set()
+
+    def registrar_evento(self, tipo, tractor=None, **detalle):
+        self.eventos.append({
+            "tick": self.tick,
+            "tipo": tipo,
+            "tractor": tractor,
+            "detalle": detalle,
+        })
+
+    def _fotograma(self):
+        return {
+            "tick": self.tick,
+            "remaining_cells": self.remaining_to_seed,
+            "planted_cells": self.current_tick_planted,
+            "agents": [
+                {
+                    "id": agent.id,
+                    "pos": [agent.pos[0], agent.pos[1]],
+                    "fuel": agent.fuel,
+                    "seeds": agent.seeds,
+                    "state": agent.state,
+                    "planted_total": agent.seeds_planted,
+                }
+                for agent in self.agents
+            ],
+        }
+
+    def paso(self):
+        """Ejecuta exactamente un tick. Devuelve True si la simulación terminó."""
+        if self.terminado:
+            return True
+        self.tick += 1
+        self.current_tick_planted = []
+        previous = [agent.pos for agent in self.agents]
+        for agent in self.agents:
+            antes = agent.state
+            agent.step()
+            if agent.state != antes:
+                self.registrar_evento("cambio_estado", agent.id,
+                                      de=antes, a=agent.state)
+        current = [agent.pos for agent in self.agents]
+        if previous == current and not self.current_tick_planted:
+            # Un tractor pausado no cuenta como "sin avance": si no, pausar a
+            # toda la flota terminaría la simulación a los 15 ticks.
+            if not any(agent.state == "PAUSADO" for agent in self.agents):
+                self.idle_ticks += 1
+        else:
+            self.idle_ticks = 0
+        # El fin de la simulación se decide antes de grabar el fotograma,
+        # para que el último frame ya muestre a todos en TERMINADO.
+        terminado = self.remaining_to_seed <= 0 or self.idle_ticks >= 15
+        if terminado:
+            for agent in self.agents:
+                if agent.state != "TERMINADO":
+                    self.registrar_evento("cambio_estado", agent.id,
+                                          de=agent.state, a="TERMINADO")
+                agent.state = "TERMINADO"
+            self.registrar_evento(
+                "fin",
+                motivo=("sembrado_completo" if self.remaining_to_seed <= 0
+                        else "sin_avance"),
+            )
+            self.terminado = True
+        self.frames.append(self._fotograma())
+        return terminado
+
+    def detener_todo(self, motivo):
+        """Paro total: pausa a todos los tractores no terminados."""
+        pausados = [agent.id for agent in self.agents if agent.pausar(motivo)]
+        self._pausados_por_paro.update(pausados)
+        self.detenido = True
+        self.motivo_paro = motivo
+        self.registrar_evento("paro_total", motivo=motivo, tractores=pausados)
+        return pausados
+
+    def liberar_paro(self):
+        """Quita el paro total y reanuda solo a los tractores que pausó el paro.
+
+        Un tractor pausado individualmente antes del paro sigue pausado.
+        """
+        motivo = self.motivo_paro
+        reanudados = []
+        for agent in self.agents:
+            if agent.id in self._pausados_por_paro and agent.reanudar():
+                reanudados.append(agent.id)
+        self._pausados_por_paro.clear()
+        self.detenido = False
+        self.motivo_paro = None
+        self.registrar_evento("paro_liberado", motivo=motivo,
+                              tractores=reanudados)
+        return reanudados
+
+    def estimar_restante(self, ventana=30):
+        """Ticks que faltan si el ritmo reciente de siembra se mantiene."""
+        recientes = self.frames[-ventana:] if ventana > 0 else []
+        considerados = len(recientes)
+        sembradas = sum(len(frame["planted_cells"]) for frame in recientes)
+        ritmo = sembradas / considerados if considerados else 0.0
+        restantes = self.remaining_to_seed
+        if restantes <= 0:
+            ticks_restantes = 0
+        elif ritmo > 0:
+            ticks_restantes = math.ceil(restantes / ritmo)
+        else:
+            ticks_restantes = None
+        return {
+            "tick": self.tick,
+            "celdas_restantes": restantes,
+            "ritmo_celdas_por_tick": round(ritmo, 3),
+            "ticks_restantes_estimados": ticks_restantes,
+            "ticks_considerados": considerados,
+            "supuestos": (
+                f"Ritmo = celdas sembradas en los últimos {considerados} ticks "
+                f"/ {considerados} ticks. Se asume que ese ritmo se mantiene "
+                "(misma flota activa, sin pausas nuevas ni recargas extra). "
+                "Si el ritmo es 0 no hay estimación. Datos simulados."
+            ),
+        }
 
     def inside(self, position):
         return (
@@ -353,49 +514,19 @@ class FarmingModel:
         return visited
 
     def run(self, max_ticks):
-        idle_ticks = 0
-        for self.tick in range(1, max_ticks + 1):
-            self.current_tick_planted = []
-            previous = [agent.pos for agent in self.agents]
-            for agent in self.agents:
-                agent.step()
-            current = [agent.pos for agent in self.agents]
-            idle_ticks = idle_ticks + 1 if (
-                previous == current and not self.current_tick_planted
-            ) else 0
-            # El fin de la simulación se decide antes de grabar el fotograma,
-            # para que el último frame ya muestre a todos en TERMINADO.
-            terminado = self.remaining_to_seed <= 0 or idle_ticks >= 15
-            if terminado:
-                for agent in self.agents:
-                    agent.state = "TERMINADO"
-            self.frames.append({
-                "tick": self.tick,
-                "remaining_cells": self.remaining_to_seed,
-                "planted_cells": self.current_tick_planted,
-                "agents": [
-                    {
-                        "id": agent.id,
-                        "pos": [agent.pos[0], agent.pos[1]],
-                        "fuel": agent.fuel,
-                        "seeds": agent.seeds,
-                        "state": agent.state,
-                        "planted_total": agent.seeds_planted,
-                    }
-                    for agent in self.agents
-                ],
-            })
-            if terminado:
-                break
+        # Mismo ciclo de siempre, ahora un tick a la vez (ver paso()).
+        while self.tick < max_ticks and not self.paso():
+            pass
 
 
-def run_simulation(payload):
+def parametros_desde_payload(payload):
+    """Convierte el payload de /simulate en los parámetros de FarmingModel."""
     elevation = payload.get("elevation_map")
     obstacles = payload.get("obstacle_map")
     if elevation is None or obstacles is None:
         raise ValueError("El payload debe incluir elevation_map y obstacle_map.")
 
-    parameters = {
+    return {
         "grid_size": tuple(payload.get("grid_size", [20, 20])),
         "difficulty": int(payload.get("difficulty", 2)),
         "n_agents": int(payload.get("n_agents", 3)),
@@ -414,6 +545,10 @@ def run_simulation(payload):
                                            unidades.LITROS_POR_CELDA)),
         "estrategia": str(payload.get("estrategia", "greedy")),
     }
+
+
+def run_simulation(payload):
+    parameters = parametros_desde_payload(payload)
     model = FarmingModel(parameters)
     model.run(int(payload.get("steps", 2000)))
     total_fuel = sum(agent.total_fuel_used for agent in model.agents)

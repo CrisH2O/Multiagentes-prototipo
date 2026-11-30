@@ -1,0 +1,7 @@
+{
+  "tokens": [
+    {"token": "CAMBIAR-supervisor", "nombre": "dashboard-supervisor", "rol": "supervisor"},
+    {"token": "CAMBIAR-operador",   "nombre": "openclaw-operador",    "rol": "operador"},
+    {"token": "CAMBIAR-observador", "nombre": "openclaw-observador",  "rol": "observador"}
+  ]
+}
