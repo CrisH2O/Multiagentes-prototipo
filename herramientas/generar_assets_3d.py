@@ -36,7 +36,8 @@ import escenarios  # noqa: E402
 # ---------------------------------------------------------------------------
 RESOLUCION = 513          # 2^n + 1, requerido por Unity Terrain
 TAMANO_MUNDO = 1000.0     # metros de lado (1000 x 1000 m = 100 ha)
-ALTURA_MAXIMA = 8.0       # metros entre el punto mas bajo y el mas alto
+# La altura vertical la aplica Unity al arrancar (RelieveTerreno):
+# 4 m para plano, 55 m para colinas y 140 m para montañoso.
 TERRENO = "colinas"
 SEMILLA = 3
 CUADRICULA = 40           # 40 x 40 celdas de 25 m = 100 ha
