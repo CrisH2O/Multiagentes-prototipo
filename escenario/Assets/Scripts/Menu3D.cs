@@ -16,8 +16,8 @@ public class Menu3D : MonoBehaviour
 
     private readonly string[] etiquetasTerreno = { "Plano", "Colinas", "Montañoso" };
     private readonly string[] clavesTerreno = { "plano", "colinas", "montanoso" };
-    private readonly string[] etiquetasEstrategia = { "Planificador", "Zigzag" };
-    private readonly string[] clavesEstrategia = { "greedy", "zigzag" };
+    private readonly string[] etiquetasEstrategia = { "Planificador", "Zigzag", "BA* 3D" };
+    private readonly string[] clavesEstrategia = { "greedy", "zigzag", "boustrophedon" };
 
     private int terrenoElegido = 1;
     private int agentes = 3;
@@ -151,7 +151,7 @@ public class Menu3D : MonoBehaviour
             return;
         }
 
-        float ancho = 440f;
+        float ancho = 460f;
         float alto = 580f;
         var panel = new Rect(
             (Screen.width - ancho) / 2f, (Screen.height - alto) / 2f, ancho, alto
@@ -171,7 +171,7 @@ public class Menu3D : MonoBehaviour
 
         for (int i = 0; i < etiquetasTerreno.Length; i++)
         {
-            var rect = new Rect(x + i * 126f, y, 118f, 32f);
+            var rect = new Rect(x + i * 140f, y, 132f, 32f);
             string etiqueta = terrenoElegido == i
                 ? "> " + etiquetasTerreno[i] + " <"
                 : etiquetasTerreno[i];
@@ -211,7 +211,7 @@ public class Menu3D : MonoBehaviour
 
         for (int i = 0; i < etiquetasEstrategia.Length; i++)
         {
-            var rect = new Rect(x + i * 194f, y, 186f, 32f);
+            var rect = new Rect(x + i * 140f, y, 132f, 32f);
             string etiqueta = estrategiaElegida == i
                 ? "> " + etiquetasEstrategia[i] + " <"
                 : etiquetasEstrategia[i];

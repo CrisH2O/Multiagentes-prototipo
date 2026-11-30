@@ -187,7 +187,7 @@ def construir_payload(terreno: str = "plano", n: int = GRID_POR_DEFECTO,
     """
     if costales <= 0:
         raise ValueError("costales debe ser mayor que cero")
-    if estrategia not in ("greedy", "zigzag"):
+    if estrategia not in ("greedy", "zigzag", "boustrophedon"):
         raise ValueError(f"Estrategia desconocida: {estrategia!r}")
 
     elevacion = generar_elevacion(terreno, n, semilla)

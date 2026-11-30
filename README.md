@@ -144,6 +144,10 @@ resources/            Enunciado y rúbrica del reto
 
 Requiere Python ≥ 3.11 y `uv` (recomendado) o `pip`.
 
+Para instrucciones detalladas desde la clonación del repositorio, la instalación
+de Unity y Python, hasta la ejecución del simulador 3D, consulta la
+[guía paso a paso](GUIA-EJECUCION.md).
+
 ```bash
 # Entorno
 uv sync
