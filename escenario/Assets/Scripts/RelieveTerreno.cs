@@ -25,6 +25,52 @@ public static class RelieveTerreno
     /// <summary>Margen sobre el pico mas alto para no saturar el heightmap.</summary>
     private const float MargenCumbre = 2f;
 
+    // Objetos decorativos del escenario: hay que apoyarlos en el relieve.
+    private static readonly string[] Decoracion =
+    {
+        "Arbol_01", "Arbol_02", "Arbol_03", "Roca_01", "Roca_02"
+    };
+
+    /// <summary>Apoya árboles y rocas decorativas en la superficie del terreno.</summary>
+    public static void AjustarDecoracion(Terrain terreno)
+    {
+        if (terreno == null)
+        {
+            return;
+        }
+
+        foreach (string nombre in Decoracion)
+        {
+            GameObject objeto = GameObject.Find(nombre);
+
+            if (objeto == null)
+            {
+                continue;
+            }
+
+            Vector3 posicion = objeto.transform.position;
+            posicion.y = terreno.SampleHeight(
+                new Vector3(posicion.x, 0f, posicion.z)
+            );
+
+            objeto.transform.position = posicion;
+        }
+    }
+
+    /// <summary>Altura vertical (metros) que corresponde a cada terreno.</summary>
+    public static float AlturaPara(string terreno)
+    {
+        switch (terreno)
+        {
+            case "plano":
+                return 4f;
+            case "montanoso":
+                return 140f;
+            default:
+                return 55f;
+        }
+    }
+
     /// <summary>
     /// Aplica el relieve a un terreno leyendo su PNG desde StreamingAssets.
     /// </summary>
@@ -76,6 +122,8 @@ public static class RelieveTerreno
             return;
         }
 
+        bool eraCopiaEnMemoria =
+            (original.hideFlags & HideFlags.DontSave) != 0;
         var datos = Object.Instantiate<TerrainData>(original);
 
         if (datos == null)
@@ -139,6 +187,13 @@ public static class RelieveTerreno
         if (colisionador != null)
         {
             colisionador.terrainData = datos;
+        }
+
+        // Si el terreno ya tenia una copia en memoria de una corrida previa,
+        // liberarla para no acumular TerrainData de 513x513.
+        if (eraCopiaEnMemoria)
+        {
+            Object.Destroy(original);
         }
     }
 }

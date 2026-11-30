@@ -7,7 +7,10 @@ from escenarios import (
     construir_payload,
     generar_elevacion,
     generar_obstaculos,
+    obstaculos_para_semilla,
 )
+
+import relieve
 
 
 # Reproducibilidad
@@ -89,3 +92,23 @@ def test_payload_es_reproducible():
     b = construir_payload("montanoso", n=10, semilla=5)
     assert a["elevation_map"] == b["elevation_map"]
     assert a["obstacle_map"] == b["obstacle_map"]
+
+
+# Semilla -> obstaculos y topografia
+def test_obstaculos_para_semilla_siempre_entre_1_y_60():
+    for semilla in (0, 1, 3, 7, 42, 999):
+        assert 1 <= obstaculos_para_semilla(semilla) <= 60
+
+
+def test_obstaculos_para_semilla_es_determinista_y_variado():
+    valores = [obstaculos_para_semilla(s) for s in range(200)]
+    assert valores == [obstaculos_para_semilla(s) for s in range(200)]
+    assert len(set(valores)) >= 30
+
+
+def test_mapa_alturas_cambia_con_la_semilla():
+    a = relieve.generar_mapa_alturas("colinas", semilla=3)
+    b = relieve.generar_mapa_alturas("colinas", semilla=5)
+
+    assert a.shape == (513, 513)
+    assert not np.array_equal(a, b)

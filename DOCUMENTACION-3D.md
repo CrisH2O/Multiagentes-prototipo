@@ -482,15 +482,15 @@ En el editor también están en el menú **Herramientas → Campo 3D**:
 3. **Servidor Python externo.** El `.app` no arranca el servidor por sí solo; hay que
    ejecutarlo (o usar `iniciar_campo3d.command`).
 4. **App sin firmar.** macOS puede pedir confirmación la primera vez (clic derecho → Abrir).
-5. **Cambio de terreno.** Al arrancar, `RelieveTerreno` reconstruye los tres terrenos con
-   su altura real (4 m, 55 m y 140 m) y vuelve a apoyar árboles y rocas sobre la superficie
-   del terreno activo. La bodega queda en la meseta del depósito, a la misma altura en los
-   tres casos.
+5. **Cambio de terreno y semilla.** Al arrancar, `RelieveTerreno` reconstruye el terreno
+   con su altura real (4 m, 55 m y 140 m) usando el heightmap que el servidor genera para
+   la semilla elegida, y vuelve a apoyar árboles y rocas sobre la superficie. La bodega
+   queda en la meseta del depósito, a la misma altura en todos los casos.
 6. **Celdas que no se siembran.** No son un fallo de dibujo: el modelo marca como no
-   sembrable la celda del depósito. El menú ya no pide obstáculos: el relieve del terreno
-   (colinas y montañas) es el único accidente del campo. El simulador pinta exactamente las
-   celdas que marca (comprobado con un contador: `marcadas = pintadas`, 0 celdas marcadas
-   sin pintar); quedan 1,599 de 1,600 celdas sembradas.
+   sembrables la celda del depósito y las celdas con obstáculo. La cantidad de obstáculos
+   ya no se elige a mano: cada semilla genera entre 1 y 60 (regla compartida con Unity).
+   El simulador pinta exactamente las celdas que marca (comprobado con un contador:
+   `marcadas = pintadas`, 0 celdas marcadas sin pintar).
 
 ---
 

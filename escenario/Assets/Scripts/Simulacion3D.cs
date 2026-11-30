@@ -324,6 +324,56 @@ public class Simulacion3D : MonoBehaviour
         StartCoroutine(Ejecutar());
     }
 
+    /// <summary>
+    /// Pide al servidor el heightmap de la semilla elegida y reconstruye el
+    /// terreno. Si el servidor no responde se mantiene el relieve local.
+    /// </summary>
+    private IEnumerator ActualizarRelieve()
+    {
+        if (terreno == null)
+        {
+            yield break;
+        }
+
+        string url = serverUrl.Replace("/simulate", "/heightmap") +
+            "?terreno=" + terrenoElegido +
+            "&semilla=" + semillaSolicitada;
+
+        using (UnityWebRequest peticion = UnityWebRequestTexture.GetTexture(url))
+        {
+            yield return peticion.SendWebRequest();
+
+            if (peticion.result != UnityWebRequest.Result.Success)
+            {
+                Debug.LogWarning(
+                    "[Simulacion3D] No se pudo actualizar el relieve con la " +
+                    "semilla " + semillaSolicitada + ": " + peticion.error +
+                    ". Se mantiene el relieve local. " +
+                    "Reinicia el servidor Python si es una version anterior."
+                );
+                yield break;
+            }
+
+            Texture2D textura = DownloadHandlerTexture.GetContent(peticion);
+
+            if (textura == null)
+            {
+                Debug.LogWarning(
+                    "[Simulacion3D] El servidor devolvio un heightmap " +
+                    "invalido. Se mantiene el relieve local."
+                );
+                yield break;
+            }
+
+            RelieveTerreno.Aplicar(
+                terreno, textura, RelieveTerreno.AlturaPara(terrenoElegido)
+            );
+            RelieveTerreno.AjustarDecoracion(terreno);
+
+            Destroy(textura);
+        }
+    }
+
     private IEnumerator Ejecutar()
     {
         ReiniciarEstado();
@@ -372,6 +422,10 @@ public class Simulacion3D : MonoBehaviour
             maxSemillas = Mathf.Max(1, configuracion.max_seeds);
             maxCombustible = Mathf.Max(1f, configuracion.max_fuel);
         }
+
+        // La topografia depende de la semilla: el servidor devuelve el
+        // heightmap de esta corrida y se aplica antes de ubicar tractores.
+        yield return ActualizarRelieve();
 
         estado = "Consultando al servidor Python...";
 

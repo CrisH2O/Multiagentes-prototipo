@@ -16,6 +16,7 @@ from boustrophedon3d import (
     kmeans_partition_2d,
 )
 import escenarios
+import relieve
 import unidades
 
 
@@ -994,6 +995,14 @@ class SimulationHTTPRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def respond_bytes(self, status, body, content_type):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
     def handle_one_request(self):
         """Nunca cerrar la conexion sin respuesta: si el handler falla,
         se devuelve un 500 con el mensaje en vez de una respuesta vacia."""
@@ -1016,6 +1025,19 @@ class SimulationHTTPRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         ruta = urlparse(self.path)
 
+        if ruta.path == "/heightmap":
+            try:
+                consulta = parse_qs(ruta.query)
+                terreno = consulta.get("terreno", ["colinas"])[0]
+                semilla = int(consulta.get("semilla", ["3"])[0])
+                alturas = relieve.generar_mapa_alturas(terreno, semilla)
+                self.respond_bytes(
+                    200, relieve.alturas_a_png(alturas), "image/png"
+                )
+            except (ValueError, KeyError) as error:
+                self.respond(400, {"status": "error", "message": str(error)})
+            return
+
         if ruta.path == "/payload":
             global ULTIMO_PAYLOAD
 
@@ -1037,8 +1059,11 @@ class SimulationHTTPRequestHandler(BaseHTTPRequestHandler):
                 agentes = int(consulta.get("agentes", ["3"])[0])
                 estrategia = consulta.get("estrategia", ["greedy"])[0]
                 costales = float(consulta.get("costales", ["16"])[0])
-                obstaculos = int(consulta.get("obstaculos", ["140"])[0])
                 semilla = int(consulta.get("semilla", ["3"])[0])
+                obstaculos = int(consulta.get(
+                    "obstaculos",
+                    [str(escenarios.obstaculos_para_semilla(semilla))],
+                )[0])
 
                 payload = escenarios.construir_payload(
                     terreno=terreno,

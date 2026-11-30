@@ -25,6 +25,16 @@ GRID_POR_DEFECTO = 20
 OBSTACULOS_POR_DEFECTO = 35
 
 
+def obstaculos_para_semilla(semilla: int) -> int:
+    """Cantidad estable de obstáculos (1 a 60) para una semilla.
+
+    Unity replica exactamente esta cuenta en ``Menu3D.ObstaculosParaSemilla``,
+    así que ambos lados piden siempre lo mismo.
+    """
+    mezcla = (int(semilla) * 2654435761 + 1013904223) & 0x7FFFFFFF
+    return 1 + mezcla % 60
+
+
 # ---------------------------------------------------------------------------
 # Ruido suave determinista (sustituto reproducible de Mathf.PerlinNoise)
 # ---------------------------------------------------------------------------

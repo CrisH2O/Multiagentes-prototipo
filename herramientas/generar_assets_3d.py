@@ -32,117 +32,22 @@ sys.path.insert(0, str(RAIZ / "Agentes"))
 import escenarios  # noqa: E402
 
 # ---------------------------------------------------------------------------
-# Parametros del terreno (deben coincidir con Campo3DSceneBuilder.cs)
+# Parametros del terreno (compartidos con el servidor via Agentes/relieve.py)
 # ---------------------------------------------------------------------------
-RESOLUCION = 513          # 2^n + 1, requerido por Unity Terrain
-TAMANO_MUNDO = 1000.0     # metros de lado (1000 x 1000 m = 100 ha)
 # La altura vertical la aplica Unity al arrancar (RelieveTerreno):
 # 4 m para plano, 55 m para colinas y 140 m para montañoso.
 TERRENO = "colinas"
 SEMILLA = 3
-CUADRICULA = 40           # 40 x 40 celdas de 25 m = 100 ha
 LADO_CELDA_M = 25.0
-DEPOSITO = (-470.0, -470.0)   # esquina donde vive la bodega
-ALTURA_PLATEAU = 0.12     # altura normalizada del area plana del deposito
 
-
-# ---------------------------------------------------------------------------
-# Ruido
-# ---------------------------------------------------------------------------
-def _ruido_tileable(n: int, celdas: int, rng: np.random.Generator) -> np.ndarray:
-    """Ruido de valor en [0, 1] que se repite sin costuras."""
-    rejilla = rng.random((celdas, celdas))
-
-    xs = np.arange(n) * celdas / n
-    i0 = np.floor(xs).astype(int) % celdas
-    i1 = (i0 + 1) % celdas
-    f = xs - np.floor(xs)
-    f = f * f * (3.0 - 2.0 * f)
-
-    fila0 = rejilla[i0][:, i0] * (1.0 - f) + rejilla[i0][:, i1] * f
-    fila1 = rejilla[i1][:, i0] * (1.0 - f) + rejilla[i1][:, i1] * f
-
-    return fila0 * (1.0 - f)[:, None] + fila1 * f[:, None]
-
-
-def _ruido_fractal(n: int, rng: np.random.Generator, octavas=(4, 8, 16, 32)) -> np.ndarray:
-    total = np.zeros((n, n))
-    amplitud = 1.0
-    suma = 0.0
-    for celdas in octavas:
-        total += _ruido_tileable(n, celdas, rng) * amplitud
-        suma += amplitud
-        amplitud *= 0.5
-    return total / suma
-
-
-# ---------------------------------------------------------------------------
-# Mapa de alturas
-# ---------------------------------------------------------------------------
-def _remuestrear_bilineal(matriz: np.ndarray, n: int) -> np.ndarray:
-    origen = matriz.shape[0]
-
-    xs = np.linspace(0.0, origen - 1.0, n)
-    i = np.clip(np.floor(xs).astype(int), 0, origen - 2)
-    f = xs - i
-
-    filas = matriz[i, :] * (1.0 - f)[:, None] + matriz[i + 1, :] * f[:, None]
-
-    j = np.clip(np.floor(xs).astype(int), 0, origen - 2)
-    g = xs - j
-
-    return filas[:, j] * (1.0 - g)[None, :] + filas[:, j + 1] * g[None, :]
-
-
-def _suavizar(matriz: np.ndarray, pasadas: int = 3) -> np.ndarray:
-    """Desenfoque 3x3 repetido: quita el aspecto de bloques del muestreo."""
-    salida = matriz.copy()
-
-    for _ in range(pasadas):
-        salida = (
-            salida * 4.0
-            + np.roll(salida, 1, axis=0) + np.roll(salida, -1, axis=0)
-            + np.roll(salida, 1, axis=1) + np.roll(salida, -1, axis=1)
-            + np.roll(np.roll(salida, 1, axis=0), 1, axis=1)
-            + np.roll(np.roll(salida, 1, axis=0), -1, axis=1)
-            + np.roll(np.roll(salida, -1, axis=0), 1, axis=1)
-            + np.roll(np.roll(salida, -1, axis=0), -1, axis=1)
-        ) / 12.0
-
-    return salida
-
-
-def generar_mapa_alturas(terreno: str = TERRENO) -> np.ndarray:
-    elevacion = escenarios.generar_elevacion(terreno, CUADRICULA, SEMILLA)
-    base = _suavizar(_remuestrear_bilineal(elevacion, RESOLUCION), pasadas=2)
-
-    rng = np.random.default_rng(SEMILLA + 100)
-    detalle = (_ruido_fractal(RESOLUCION, rng) - 0.5) * 0.035
-
-    alturas = np.clip(base + detalle, 0.0, 1.0)
-
-    # Area plana alrededor del deposito para la bodega y los tractores
-    coordenadas = np.linspace(-TAMANO_MUNDO / 2.0, TAMANO_MUNDO / 2.0, RESOLUCION)
-    xx, zz = np.meshgrid(coordenadas, coordenadas, indexing="xy")
-    distancia = np.hypot(xx - DEPOSITO[0], zz - DEPOSITO[1])
-
-    # 1 dentro de 35 m, 0 fuera de 55 m (cabe la bodega y los tractores)
-    t = np.clip((distancia - 35.0) / 20.0, 0.0, 1.0)
-    mascara = 1.0 - (t * t * (3.0 - 2.0 * t))
-
-    alturas = alturas * (1.0 - mascara) + ALTURA_PLATEAU * mascara
-
-    # Borde exterior plano: el terreno se une con el plano base del campo
-    distancia_borde = np.minimum.reduce([
-        xx + TAMANO_MUNDO / 2.0,
-        TAMANO_MUNDO / 2.0 - xx,
-        zz + TAMANO_MUNDO / 2.0,
-        TAMANO_MUNDO / 2.0 - zz,
-    ])
-    borde = np.clip((distancia_borde - 20.0) / 40.0, 0.0, 1.0)
-    borde = borde * borde * (3.0 - 2.0 * borde)
-
-    return np.clip(alturas * borde + ALTURA_PLATEAU * (1.0 - borde), 0.0, 1.0)
+from relieve import (  # noqa: E402
+    CUADRICULA,
+    RESOLUCION,
+    _ruido_fractal,
+    _ruido_tileable,
+    generar_mapa_alturas,
+    guardar_alturas,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -241,14 +146,6 @@ def textura_sembrado(n: int = 512) -> np.ndarray:
 
 def guardar_textura(rgb: np.ndarray, ruta: Path) -> None:
     Image.fromarray((rgb * 255.0).round().astype(np.uint8), "RGB").save(ruta)
-
-
-def guardar_alturas(alturas: np.ndarray, ruta: Path) -> None:
-    # PIL guarda la fila 0 arriba; Unity lee la fila 0 abajo.
-    # Se voltea para que la altura del pixel (fila, columna) coincida con
-    # (z, x) del terreno de Unity.
-    gris = (np.clip(alturas, 0.0, 1.0) * 255.0).round().astype(np.uint8)
-    Image.fromarray(np.flipud(gris), "L").save(ruta)
 
 
 # ---------------------------------------------------------------------------
@@ -440,7 +337,7 @@ def guardar_payload() -> None:
         terreno=TERRENO,
         n=CUADRICULA,
         n_agentes=3,
-        obstaculos=0,
+        obstaculos=escenarios.obstaculos_para_semilla(SEMILLA),
         semilla=SEMILLA,
         costales=16,
         estrategia="greedy",
@@ -461,13 +358,13 @@ def main() -> None:
     STREAMING_TERRENOS.mkdir(parents=True, exist_ok=True)
 
     for nombre_terreno in ("plano", "colinas", "montanoso"):
-        alturas = generar_mapa_alturas(nombre_terreno)
+        alturas = generar_mapa_alturas(nombre_terreno, SEMILLA)
         archivo = f"heightmap_{nombre_terreno}.png"
         guardar_alturas(alturas, TEXTURAS / archivo)
         # Copia que RelieveTerreno lee en tiempo de ejecución.
         guardar_alturas(alturas, STREAMING_TERRENOS / archivo)
 
-    alturas = generar_mapa_alturas()
+    alturas = generar_mapa_alturas(TERRENO, SEMILLA)
     print(f"heightmap: {RESOLUCION}x{RESOLUCION}  "
           f"min={alturas.min():.3f} max={alturas.max():.3f}")
 

@@ -2,11 +2,11 @@ using UnityEngine;
 
 /// <summary>
 /// Menu inicial de la escena 3D, equivalente al de la version 2D:
-/// elegir terreno, cantidad de tractores y estrategia antes de simular.
+/// elegir terreno, cantidad de tractores, estrategia y semilla.
 ///
-/// El relieve de cada terreno se genera al arrancar (RelieveTerreno) y la
-/// semilla es fija: ya no se piden obstaculos porque las colinas y montañas
-/// del propio terreno son el unico relieve que importa.
+/// La semilla define la topografia del terreno y la cantidad de obstaculos
+/// (de 1 a 60). El relieve se reconstruye al iniciar con el heightmap que
+/// genera el servidor para esa semilla (RelieveTerreno).
 /// </summary>
 public class Menu3D : MonoBehaviour
 {
@@ -27,18 +27,10 @@ public class Menu3D : MonoBehaviour
         "heightmap_montanoso.png"
     };
 
-    private static readonly float[] relieves = { 4f, 55f, 140f };
-
-    // Objetos decorativos del escenario: hay que subirlos al nuevo relieve.
-    private static readonly string[] decoracion =
-    {
-        "Arbol_01", "Arbol_02", "Arbol_03", "Roca_01", "Roca_02"
-    };
-
     private int terrenoElegido = 1;
     private int agentes = 3;
     private int estrategiaElegida;
-    private int semilla = 3;
+    private string textoSemilla = "3";
     private float ultimoInicio = -10f;
     private string aviso;
     private float avisoHasta;
@@ -59,7 +51,7 @@ public class Menu3D : MonoBehaviour
         if (posSemilla >= 0 && posSemilla + 1 < argumentos.Length &&
             int.TryParse(argumentos[posSemilla + 1], out int numSemilla))
         {
-            semilla = Mathf.Clamp(numSemilla, 0, 999);
+            textoSemilla = Mathf.Clamp(numSemilla, 0, 999).ToString();
         }
 
         ActivarTerreno();
@@ -95,8 +87,10 @@ public class Menu3D : MonoBehaviour
 
         for (int i = 0; i < terrenos.Length && i < archivosHeightmap.Length; i++)
         {
-            float relieve = i < relieves.Length ? relieves[i] : 55f;
-            RelieveTerreno.Aplicar(terrenos[i], archivosHeightmap[i], relieve);
+            RelieveTerreno.Aplicar(
+                terrenos[i], archivosHeightmap[i],
+                RelieveTerreno.AlturaPara(clavesTerreno[i])
+            );
         }
     }
 
@@ -115,41 +109,9 @@ public class Menu3D : MonoBehaviour
             }
         }
 
-        AjustarDecoracion();
-    }
-
-    /// <summary>
-    /// Sube arboles y rocas decorativas a la superficie del terreno activo.
-    /// </summary>
-    private void AjustarDecoracion()
-    {
-        if (terrenos == null || terrenoElegido >= terrenos.Length)
+        if (terrenos != null && terrenoElegido < terrenos.Length)
         {
-            return;
-        }
-
-        Terrain terreno = terrenos[terrenoElegido];
-
-        if (terreno == null)
-        {
-            return;
-        }
-
-        foreach (string nombre in decoracion)
-        {
-            GameObject objeto = GameObject.Find(nombre);
-
-            if (objeto == null)
-            {
-                continue;
-            }
-
-            Vector3 posicion = objeto.transform.position;
-            posicion.y = terreno.SampleHeight(
-                new Vector3(posicion.x, 0f, posicion.z)
-            );
-
-            objeto.transform.position = posicion;
+            RelieveTerreno.AjustarDecoracion(terrenos[terrenoElegido]);
         }
     }
 
@@ -177,11 +139,13 @@ public class Menu3D : MonoBehaviour
             ? terrenos[terrenoElegido]
             : null;
 
+        int semilla = Semilla();
+
         simulacion.IniciarCon(
             clavesTerreno[terrenoElegido],
             agentes,
             clavesEstrategia[estrategiaElegida],
-            0,
+            ObstaculosParaSemilla(semilla),
             semilla
         );
     }
@@ -209,7 +173,7 @@ public class Menu3D : MonoBehaviour
         }
 
         float ancho = 460f;
-        float alto = 420f;
+        float alto = 440f;
         var panel = new Rect(
             (Screen.width - ancho) / 2f, (Screen.height - alto) / 2f, ancho, alto
         );
@@ -281,6 +245,28 @@ public class Menu3D : MonoBehaviour
 
         y += 42f;
 
+        // --- Semilla: define topografia y cantidad de obstaculos ---
+        GUI.Label(new Rect(x, y, ancho - 48f, 22f), "SEMILLA (0 a 999)");
+        y += 24f;
+
+        textoSemilla = CampoNumero(
+            new Rect(x, y, 120f, 30f), textoSemilla, 3
+        );
+
+        if (GUI.Button(new Rect(x + 130f, y, 140f, 30f), "Aleatoria", boton))
+        {
+            textoSemilla = Random.Range(0, 1000).ToString();
+        }
+
+        y += 34f;
+
+        GUI.Label(
+            new Rect(x, y, ancho - 48f, 22f),
+            "OBSTÁCULOS: " + ObstaculosParaSemilla(Semilla()) + " (según semilla)"
+        );
+
+        y += 40f;
+
         // --- Iniciar ---
         if (GUI.Button(new Rect(x, y, ancho - 48f, 44f), "INICIAR", boton))
         {
@@ -291,6 +277,40 @@ public class Menu3D : MonoBehaviour
         {
             GUI.Label(new Rect(x, y + 50f, ancho - 48f, 24f), aviso, centrado);
         }
+    }
+
+    /// <summary>Campo de texto que solo acepta digitos.</summary>
+    private string CampoNumero(Rect rect, string texto, int maximoDigitos)
+    {
+        string escrito = GUI.TextField(rect, texto ?? string.Empty, maximoDigitos, boton);
+        string soloDigitos = string.Empty;
+
+        foreach (char caracter in escrito)
+        {
+            if (char.IsDigit(caracter))
+            {
+                soloDigitos += caracter;
+            }
+        }
+
+        return soloDigitos;
+    }
+
+    private int Semilla()
+    {
+        return int.TryParse(textoSemilla, out int valor)
+            ? Mathf.Clamp(valor, 0, 999)
+            : 3;
+    }
+
+    /// <summary>
+    /// Misma regla que escenarios.obstaculos_para_semilla: 1 a 60
+    /// obstaculos deterministas para cada semilla.
+    /// </summary>
+    public static int ObstaculosParaSemilla(int semilla)
+    {
+        long mezcla = ((long)semilla * 2654435761L + 1013904223L) & 0x7FFFFFFFL;
+        return 1 + (int)(mezcla % 60L);
     }
 
     /// <summary>Selector [-] valor [+] que modifica una variable.</summary>
