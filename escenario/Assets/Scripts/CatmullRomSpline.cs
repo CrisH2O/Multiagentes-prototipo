@@ -21,7 +21,7 @@ using UnityEngine;
 /// </summary>
 public class CatmullRomSpline
 {
-    private readonly Vector3[] puntos;
+    private readonly List<Vector3> puntos;
     private readonly bool cerrada;
 
     // Tabla de longitud de arco acumulada (se construye bajo demanda).
@@ -30,12 +30,12 @@ public class CatmullRomSpline
 
     public int CantidadPuntos
     {
-        get { return puntos != null ? puntos.Length : 0; }
+        get { return puntos != null ? puntos.Count : 0; }
     }
 
     public bool Valida
     {
-        get { return puntos != null && puntos.Length >= 2; }
+        get { return puntos != null && puntos.Count >= 2; }
     }
 
     /// <summary>Longitud aproximada de la curva en unidades del mundo.</summary>
@@ -60,10 +60,17 @@ public class CatmullRomSpline
     public CatmullRomSpline(IList<Vector3> puntos, bool cerrada = false)
     {
         this.puntos = puntos != null
-            ? new List<Vector3>(puntos).ToArray()
-            : new Vector3[0];
+            ? new List<Vector3>(puntos)
+            : new List<Vector3>();
 
         this.cerrada = cerrada;
+    }
+
+    /// <summary>Agrega un punto al final (para rutas que crecen en vivo).</summary>
+    public void Agregar(Vector3 punto)
+    {
+        puntos.Add(punto);
+        longitudes = null;
     }
 
     // =====================================================================

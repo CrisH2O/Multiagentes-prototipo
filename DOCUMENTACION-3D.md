@@ -36,6 +36,9 @@ Queda escuchando en `http://127.0.0.1:5057` con dos rutas:
 | `/simulate` | POST | Recibe el payload y devuelve todos los fotogramas de la corrida |
 | `/payload` | GET | Genera el payload según `terreno`, `agentes`, `estrategia`, `costales` |
 
+Esas rutas son del modo **Reproducción**. Desde la integración con OpenClaw, la escena
+usa por defecto el modo **En vivo** (puerto 5058); ver la sección 8.1.
+
 ### 1.3 Ejecutable
 
 ```bash
@@ -233,6 +236,49 @@ La cámara usa el **renderer 3D** del pipeline (`UniversalRendererData` en
 ---
 
 ## 8. Comunicación con nodo de Python usando API
+
+### 8.1 Modo En vivo (por defecto): control desde OpenClaw y el dashboard
+
+La simulación corre en `Agentes/servidor_vivo.py` (`127.0.0.1:5058`) y Unity la **sigue**.
+Las órdenes llegan por Telegram → OpenClaw → MCP, o desde `supervision.py`, y se ven en la
+escena. La sesión no es de Unity: si se cierra el juego o se vuelve al menú, sigue corriendo.
+
+**Preparación (una vez).**
+
+1. Agregar una entrada para Unity en `Agentes/config/tokens.json` (ver
+   `tokens.ejemplo.json`). Con rol `supervisor`, el menú puede crear sesiones; con rol
+   `observador`, Unity solo puede verlas. Reiniciar `servidor_vivo.py`.
+2. Poner ese mismo token en `Agentes/config/token_unity.txt` (ignorado por git) o en la
+   variable de entorno `AGRIMAS_TOKEN_UNITY`. No se guarda en la escena ni en
+   `StreamingAssets`, para que no termine en git ni dentro del ejecutable. Un ejecutable
+   copiado fuera del repositorio necesita la variable de entorno.
+
+**Uso.** Arrancar `servidor_vivo.py`, dar Play y elegir:
+
+- **INICIAR**: crea una sesión con lo elegido en el menú. La velocidad 1:N (tecla T) se fija
+  al crearla. Si ya hay una corriendo, pregunta si se reemplaza.
+- **VER SESIÓN ACTIVA**: sigue la que ya exista (creada en el dashboard, por ejemplo), o
+  espera a que se cree una.
+
+| Ruta | Para qué la usa Unity |
+|---|---|
+| `POST /sesion` | Crear la sesión (rol supervisor) |
+| `GET /estado` | Sesión y terreno actuales, paro total, pausas con su motivo |
+| `GET /mapa`, `GET /tractores/{id}` | Tamaño, obstáculos, capacidades y combustible final |
+| `GET /fotogramas?desde=N` | Fotogramas con `tick >= N` (hasta 500), iguales a los de `/simulate` |
+
+- El número sobre cada tractor es su **id en la API**, el mismo que se le dice al agente:
+  "pausa el tractor 1" detiene al que muestra 1 (el objeto `Tractor_02`).
+- La etiqueta cambia con la consulta siguiente (cada 0.25 s). El dibujo va 2 ticks detrás
+  para que la curva no se deforme, así que el tractor se detiene un momento después.
+- `Espacio` solo congela la vista; al soltarla se pone al día. Para detener de verdad se usa
+  el agente o el dashboard.
+- Si la API se cae, reintenta. Si la sesión se reemplaza, cambia solo de terreno y tractores.
+- Código: `Simulacion3D.Vivo.cs` y `ClienteVivo3D.cs`.
+
+Para volver a `/simulate` sin API en vivo: objeto `SIMULACION` → **Modo** = `Reproduccion`.
+
+### 8.2 Modo Reproducción (`/simulate`)
 
 **Qué se hizo.** La lógica de la simulación vive en Python; Unity **solo dibuja**. La
 comunicación es por **HTTP local**:

@@ -190,7 +190,7 @@ public class CamaraSeguimiento : MonoBehaviour
 
         GUI.Label(
             new Rect(x, y, 300f, 20f),
-            "Tractor_" + modo.ToString("D2") + "   [" +
+            "Tractor_" + modo.ToString("D2") + "  (id " + agente.id + ")   [" +
             (agente.state ?? "?") + "]"
         );
 

@@ -8,6 +8,9 @@ using UnityEngine;
 /// Mientras el menu esta visible, la simulacion no corre. Al presionar
 /// "Iniciar" se activa el terreno elegido y se pide a Python el payload
 /// correspondiente (incluidos los obstaculos y la semilla).
+///
+/// En modo EnVivo, "Iniciar" crea una sesion en la API (requiere un token de
+/// supervisor) y "Ver sesion activa" sigue la que ya este corriendo.
 /// </summary>
 public class Menu3D : MonoBehaviour
 {
@@ -28,6 +31,7 @@ public class Menu3D : MonoBehaviour
     private string aviso;
     private float avisoHasta;
 
+    private bool conflicto;
     private bool visible = true;
     private GUIStyle estilo;
     private GUIStyle boton;
@@ -96,7 +100,42 @@ public class Menu3D : MonoBehaviour
         }
     }
 
-    private void Iniciar()
+    private bool EnVivo { get { return simulacion != null && simulacion.EnVivo; } }
+
+    /// <summary>
+    /// Activa el terreno con esa clave y lo devuelve (null si no existe: se
+    /// queda el actual). Lo usa el modo en vivo, donde el terreno lo decide
+    /// la sesion y no el menu.
+    /// </summary>
+    public Terrain UsarTerreno(string clave)
+    {
+        int indice = System.Array.IndexOf(clavesTerreno, clave);
+
+        if (terrenos == null || indice < 0 || indice >= terrenos.Length)
+        {
+            return null;
+        }
+
+        terrenoElegido = indice;
+        ActivarTerreno();
+        return terrenos[indice];
+    }
+
+    /// <summary>Ya hay una sesion corriendo: preguntar si se reemplaza.</summary>
+    public void MostrarConflicto()
+    {
+        conflicto = true;
+        visible = true;
+    }
+
+    private void VerSesionActiva()
+    {
+        conflicto = false;
+        visible = false;
+        simulacion.SeguirSesionActiva();
+    }
+
+    private void Iniciar(bool reemplazar = false)
     {
         // Rate limit: no permitir lanzar corridas mas rapido que 1 cada 1.5 s
         if (Time.unscaledTime - ultimoInicio < 1.5f)
@@ -109,6 +148,7 @@ public class Menu3D : MonoBehaviour
         ultimoInicio = Time.unscaledTime;
 
         visible = false;
+        conflicto = false;
         ActivarTerreno();
 
         if (simulacion == null)
@@ -125,7 +165,8 @@ public class Menu3D : MonoBehaviour
             agentes,
             clavesEstrategia[estrategiaElegida],
             Obstaculos(),
-            Semilla()
+            Semilla(),
+            reemplazar
         );
     }
 
@@ -152,7 +193,7 @@ public class Menu3D : MonoBehaviour
         }
 
         float ancho = 440f;
-        float alto = 580f;
+        float alto = EnVivo ? 660f : 580f;
         var panel = new Rect(
             (Screen.width - ancho) / 2f, (Screen.height - alto) / 2f, ancho, alto
         );
@@ -263,14 +304,64 @@ public class Menu3D : MonoBehaviour
         y += 44f;
 
         // --- Iniciar ---
+        if (EnVivo)
+        {
+            GUI.Label(
+                new Rect(x, y, ancho - 48f, 22f),
+                "VELOCIDAD 1:" + simulacion.EscalaActual + " (tecla T)"
+            );
+            y += 24f;
+
+            if (conflicto)
+            {
+                GUI.Label(
+                    new Rect(x, y - 2f, ancho - 48f, 22f),
+                    "Ya hay una sesión corriendo. ¿Reemplazarla?", centrado
+                );
+                y += 22f;
+
+                if (GUI.Button(new Rect(x, y, 186f, 36f), "Reemplazar", boton))
+                {
+                    Iniciar(true);
+                }
+
+                if (GUI.Button(new Rect(x + 206f, y, 186f, 36f), "Ver la activa", boton))
+                {
+                    VerSesionActiva();
+                }
+
+                y += 42f;
+
+                if (GUI.Button(new Rect(x, y, ancho - 48f, 28f), "Cancelar", boton))
+                {
+                    conflicto = false;
+                }
+
+                DibujarAviso(x, y + 30f, ancho);
+                return;
+            }
+
+            if (GUI.Button(
+                    new Rect(x, y + 50f, ancho - 48f, 36f), "VER SESIÓN ACTIVA", boton))
+            {
+                VerSesionActiva();
+                return;
+            }
+        }
+
         if (GUI.Button(new Rect(x, y, ancho - 48f, 44f), "INICIAR", boton))
         {
             Iniciar();
         }
 
+        DibujarAviso(x, y + (EnVivo ? 90f : 50f), ancho);
+    }
+
+    private void DibujarAviso(float x, float y, float ancho)
+    {
         if (!string.IsNullOrEmpty(aviso) && Time.unscaledTime < avisoHasta)
         {
-            GUI.Label(new Rect(x, y + 50f, ancho - 48f, 24f), aviso, centrado);
+            GUI.Label(new Rect(x, y, ancho - 48f, 24f), aviso, centrado);
         }
     }
 

@@ -14,9 +14,11 @@ import json
 import queue
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import agentesPrueba
+import escenarios
 
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -48,6 +50,7 @@ CODIGOS_HTTP = {
 
 ESPERA_MAXIMA_S = 2.0
 LARGO_MAX_MOTIVO = 200
+LIMITE_FOTOGRAMAS = 500          # por respuesta de /fotogramas
 
 
 def tiene_permiso(rol, permiso):
@@ -178,6 +181,7 @@ class SesionVivo:
         ticks_por_segundo = float(ticks_por_segundo)
         if not 0 < ticks_por_segundo <= 50:
             raise ValueError("ticks_por_segundo debe estar entre 0 (exclusivo) y 50")
+        self.id = uuid.uuid4().hex          # distingue una sesión de la siguiente
         self.payload = payload
         self.ticks_por_segundo = ticks_por_segundo
         self.max_ticks = int(max_ticks if max_ticks is not None
@@ -271,9 +275,19 @@ class SesionVivo:
             return 100.0
         return round(100.0 * (total - self.modelo.remaining_to_seed) / total, 1)
 
+    def terreno(self):
+        """Clave del terreno según la dificultad del payload, o ``None``."""
+        dificultad = self.modelo.difficulty
+        for clave, valor in escenarios.TERRENOS.items():
+            if valor == dificultad:
+                return clave
+        return None
+
     def estado_flota(self):
         with self.candado:
             return {
+                "sesion_id": self.id,
+                "terreno": self.terreno(),
                 "tick": self.modelo.tick,
                 "estado_sesion": self.estado,
                 "paro_total": self.modelo.detenido,
@@ -313,6 +327,23 @@ class SesionVivo:
             return copy.deepcopy(
                 [e for e in self.modelo.eventos if e["tick"] >= desde_tick]
             )
+
+    def fotogramas(self, desde_tick=0, limite=LIMITE_FOTOGRAMAS):
+        """Fotogramas con ``tick >= desde_tick`` (a lo más ``limite``).
+
+        Tienen la misma forma que los de POST /simulate, para que Unity los
+        dibuje igual. El fotograma del tick N está en la posición N - 1.
+        """
+        with self.candado:
+            inicio = max(0, desde_tick - 1)
+            # Un fotograma ya grabado no cambia: basta copiar la lista
+            return {
+                "sesion_id": self.id,
+                "estado_sesion": self.estado,
+                "tick": self.modelo.tick,
+                "desde": desde_tick,
+                "fotogramas": self.modelo.frames[inicio:inicio + limite],
+            }
 
     def estimacion(self):
         with self.candado:

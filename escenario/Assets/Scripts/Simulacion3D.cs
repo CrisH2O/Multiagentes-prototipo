@@ -82,8 +82,11 @@ public class Respuesta3D
 /// 4. Va marcando las celdas sembradas sobre el terreno.
 ///
 /// La logica de la simulacion vive en Python; Unity solo la dibuja.
+///
+/// Este archivo tiene lo comun y el modo Reproduccion (/simulate). El modo
+/// por defecto, EnVivo, esta en Simulacion3D.Vivo.cs.
 /// </summary>
-public class Simulacion3D : MonoBehaviour
+public partial class Simulacion3D : MonoBehaviour
 {
     [Header("SERVIDOR PYTHON")]
     public string serverUrl = "http://127.0.0.1:5057/simulate";
@@ -307,7 +310,7 @@ public class Simulacion3D : MonoBehaviour
     /// <summary>Arranca la simulacion con lo elegido en el menu.</summary>
     public void IniciarCon(
         string terreno, int agentes, string estrategia,
-        int obstaculos = 140, int semilla = 3
+        int obstaculos = 140, int semilla = 3, bool reemplazar = false
     )
     {
         terrenoElegido = terreno;
@@ -315,11 +318,24 @@ public class Simulacion3D : MonoBehaviour
         estrategiaElegida = estrategia;
         obstaculosSolicitados = Mathf.Max(0, obstaculos);
         semillaSolicitada = Mathf.Max(0, semilla);
+
+        if (EnVivo)
+        {
+            IniciarVivo(reemplazar);
+            return;
+        }
+
         Iniciar();
     }
 
     public void Iniciar()
     {
+        if (EnVivo)
+        {
+            IniciarVivo(false);
+            return;
+        }
+
         StopAllCoroutines();
         StartCoroutine(Ejecutar());
     }
@@ -518,6 +534,7 @@ public class Simulacion3D : MonoBehaviour
         tractores.Clear();
         celdasMarcadas.Clear();
         PrepararAlphamap();
+        LimpiarAlphamap();
 
         int agentes = respuesta.frames[0].agents != null
             ? respuesta.frames[0].agents.Length
@@ -560,6 +577,17 @@ public class Simulacion3D : MonoBehaviour
     private Transform ObtenerTractor(int indice)
     {
         string nombre = "Tractor_" + (indice + 1).ToString("D2");
+        // Find del contenedor tambien encuentra los desactivados por una
+        // corrida anterior con menos tractores
+        Transform guardado = contenedorTractores != null
+            ? contenedorTractores.Find(nombre)
+            : null;
+
+        if (guardado != null)
+        {
+            return guardado;
+        }
+
         var existente = GameObject.Find(nombre);
 
         if (existente != null)
@@ -685,6 +713,11 @@ public class Simulacion3D : MonoBehaviour
             // Pegado al terreno (las alturas reales mandan sobre la curva)
             posicion.y = AlturaEn(posicion.x, posicion.z);
 
+            // Detenido (en pausa o recargando) conserva el rumbo que llevaba
+            Vector3 avance = rutas[i].Evaluar(recortado + 0.02f) -
+                             rutas[i].Evaluar(recortado - 0.02f);
+
+            bool detenido = avance.sqrMagnitude < 0.000001f;
             Vector3 tangente = rutas[i].Tangente(recortado);
             tangente.y = 0f;
 
@@ -703,7 +736,11 @@ public class Simulacion3D : MonoBehaviour
 
             Quaternion inclinacion = Quaternion.FromToRotation(Vector3.up, normal);
 
-            if (tangente.sqrMagnitude > 0.0001f)
+            if (detenido)
+            {
+                // se queda como estaba
+            }
+            else if (tangente.sqrMagnitude > 0.0001f)
             {
                 tractores[i].rotation = inclinacion * Quaternion.LookRotation(
                     tangente.normalized, Vector3.up
@@ -769,13 +806,7 @@ public class Simulacion3D : MonoBehaviour
     /// </summary>
     private void DibujarObstaculos()
     {
-        if (contenedorObstaculos != null)
-        {
-            for (int i = contenedorObstaculos.childCount - 1; i >= 0; i--)
-            {
-                Destroy(contenedorObstaculos.GetChild(i).gameObject);
-            }
-        }
+        LimpiarObstaculos();
 
         if (respuesta == null || respuesta.obstacles == null ||
             contenedorObstaculos == null)
@@ -811,6 +842,19 @@ public class Simulacion3D : MonoBehaviour
 
             instancia.name = "Obstaculo_" + celda.x + "_" + celda.y;
             instancia.transform.localScale = Vector3.one * 2f;
+        }
+    }
+
+    private void LimpiarObstaculos()
+    {
+        if (contenedorObstaculos == null)
+        {
+            return;
+        }
+
+        for (int i = contenedorObstaculos.childCount - 1; i >= 0; i--)
+        {
+            Destroy(contenedorObstaculos.GetChild(i).gameObject);
         }
     }
 
@@ -1238,6 +1282,7 @@ public class Simulacion3D : MonoBehaviour
             {
                 alignment = TextAnchor.UpperLeft,
                 fontSize = 13,
+                richText = false,
                 padding = new RectOffset(10, 10, 8, 8)
             };
         }
@@ -1251,7 +1296,11 @@ public class Simulacion3D : MonoBehaviour
         texto.AppendLine("SIMULACION 3D");
         texto.AppendLine(estado ?? "");
 
-        if (respuesta != null && respuesta.frames != null)
+        if (EnVivo)
+        {
+            TextoVivo(texto);
+        }
+        else if (respuesta != null && respuesta.frames != null)
         {
             int total = respuesta.frames.Length;
             int sembradas = celdasMarcadas.Count;
@@ -1319,6 +1368,11 @@ public class Simulacion3D : MonoBehaviour
         rect.height = tamano.y + 16f;
 
         GUI.Box(rect, contenido, estiloPanel);
+
+        if (EnVivo)
+        {
+            DibujarEtiquetas();
+        }
 
         if (!string.IsNullOrEmpty(mensajeError))
         {

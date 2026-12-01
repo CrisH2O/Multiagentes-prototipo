@@ -249,7 +249,8 @@ class ManejadorVivo(BaseHTTPRequestHandler):
                 })
             return
 
-        rutas_lectura = ("/estado", "/estimacion", "/eventos", "/bitacora", "/mapa")
+        rutas_lectura = ("/estado", "/estimacion", "/eventos", "/bitacora", "/mapa",
+                         "/fotogramas")
         if ruta.path not in rutas_lectura and not (
             len(partes) == 2 and partes[0] == "tractores"
         ):
@@ -281,6 +282,8 @@ class ManejadorVivo(BaseHTTPRequestHandler):
             self.respond(200, sesion.estimacion())
         elif ruta.path == "/eventos":
             self.respond(200, {"desde": desde, "eventos": sesion.eventos(desde)})
+        elif ruta.path == "/fotogramas":
+            self.respond(200, sesion.fotogramas(desde))
         elif ruta.path == "/mapa":
             self.respond(200, sesion.mapa())
         else:  # /tractores/{id}

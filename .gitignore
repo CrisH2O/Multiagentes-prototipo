@@ -64,6 +64,8 @@ escenario/.plastic/
 resultados/vivo/
 # Tokens reales de la API en vivo (solo se versiona tokens.ejemplo.json)
 Agentes/config/tokens.json
+# Token con el que Unity (escenario/) se conecta a la API en vivo
+Agentes/config/token_unity.txt
 # Configuracion real de OpenClaw (solo se versionan las plantillas *.ejemplo)
 openclaw/openclaw.json
 openclaw/.env
