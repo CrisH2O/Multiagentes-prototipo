@@ -64,3 +64,5 @@ escenario/.plastic/
 resultados/vivo/
 # Tokens reales de la API en vivo (solo se versiona tokens.ejemplo.json)
 Agentes/config/tokens.json
+.env
+Agentes/config/token_unity.txt
