@@ -1,0 +1,7 @@
+[theme]
+# Colores del reto (ver paleta.py). Aplica a dashboard.py y supervision.py.
+base = "light"
+primaryColor = "#367c2b"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f3f6ee"
+textColor = "#1f2a1c"

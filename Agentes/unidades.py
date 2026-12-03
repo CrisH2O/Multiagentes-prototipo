@@ -109,6 +109,25 @@ def segundos_por_tick(velocidad_kmh: float = VELOCIDAD_KMH,
     return lado_celda_m / metros_por_segundo
 
 
+def segundos_por_celda(lado_celda_m: float = LADO_CELDA_M,
+                       velocidad_kmh: float = VELOCIDAD_KMH,
+                       ancho_m: float = ANCHO_SEMBRADORA_M) -> float:
+    """Tiempo real de sembrar una celda completa (un tick del modelo).
+
+    Una celda más ancha que la sembradora necesita varias pasadas: una de
+    25 m lleva unas 2.7 pasadas de 9.12 m. Con celdas de 9 m basta una y el
+    resultado coincide con ``segundos_por_tick``. Solo se usa para convertir
+    ticks a horas en los reportes; no cambia la calibración del modelo.
+    """
+    pasadas = max(1.0, lado_celda_m / ancho_m)
+    return pasadas * segundos_por_tick(velocidad_kmh, lado_celda_m)
+
+
+def horas_de_campo(ticks: float, lado_celda_m: float = LADO_CELDA_M) -> float:
+    """Horas reales de trabajo que representan N ticks con celdas de ese lado."""
+    return ticks * segundos_por_celda(lado_celda_m) / 3600.0
+
+
 def horas_de_ticks(ticks: float, velocidad_kmh: float = VELOCIDAD_KMH) -> float:
     """Horas de trabajo efectivo equivalentes a N ticks."""
     return ticks * segundos_por_tick(velocidad_kmh) / 3600.0
@@ -169,6 +188,38 @@ TANQUE_DIESEL_L = 300.0
 
 # Jornal del operador: ~$50 MXN por hora (8 h ≈ $400/día).
 SALARIO_HORA_MXN = 50.0
+
+# Costo fijo por tractor que entra a trabajar el lote (renta o depreciacion
+# de la maquina, traslado y jornada minima del operador). Es un SUPUESTO: la
+# cifra es la de la formula vista en clase, costo/ha = (N * 39,750 + J) / ha.
+# El modelo no la usa; solo el dashboard la suma, y ahi se puede ajustar.
+COSTO_FIJO_TRACTOR_MXN = 39_750.0
+
+# Jornada de trabajo: el costo fijo se puede cobrar por jornada iniciada.
+HORAS_JORNADA = 8.0
+
+# Escalas de experimento. "3ha" es la original (reproducible byte a byte);
+# "100ha" es la del reto y la escena 3D: 40 x 40 celdas de 25 m. A 100 ha se
+# mantiene la misma densidad de obstaculos (35 en 400 celdas = 140 en 1,600)
+# y la tolva lleva 16 costales, como en el menu de Unity.
+ESCALAS = {
+    "3ha": {
+        "nombre": "Lote de 3 ha (20 x 20 celdas de 9 m)",
+        "grid": 20, "lado_celda_m": LADO_CELDA_M, "steps": 2000,
+        "costales": 1.0, "obstaculos": 35,
+        "variantes_obstaculos": (0, 20, 50, 100),
+        "variantes_costales": (0.25, 0.5, 1.0, 2.0),
+        "csv": "experimentos.csv", "runs": "runs",
+    },
+    "100ha": {
+        "nombre": "Campo de 100 ha (40 x 40 celdas de 25 m)",
+        "grid": 40, "lado_celda_m": 25.0, "steps": 6000,
+        "costales": 16.0, "obstaculos": 140,
+        "variantes_obstaculos": (0, 80, 200, 400),
+        "variantes_costales": (4.0, 8.0, 16.0, 32.0),
+        "csv": "experimentos_100ha.csv", "runs": "runs_100ha",
+    },
+}
 
 # Derivados
 LITROS_POR_CELDA = LITROS_POR_HA / CELDAS_POR_HECTAREA        # ≈ 0.0697 L

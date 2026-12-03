@@ -7444,6 +7444,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1dfaf4ce4f447449b8ba28eb68c6ac6e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Simulacion3D
+  modo: 1
+  apiUrl: http://127.0.0.1:5058
+  intervaloConsulta: 0.25
   serverUrl: http://127.0.0.1:5057/simulate
   archivoPayload: payload_colinas.json
   terreno: {fileID: 1320966244}

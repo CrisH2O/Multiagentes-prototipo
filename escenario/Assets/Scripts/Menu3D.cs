@@ -183,7 +183,8 @@ public class Menu3D : MonoBehaviour
             agentes,
             clavesEstrategia[estrategiaElegida],
             ObstaculosParaSemilla(semilla),
-            semilla
+            semilla,
+            reemplazar
         );
     }
 

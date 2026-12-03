@@ -15,20 +15,26 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
+from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
+
+import paleta as P  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parent
 RESULTADOS = RAIZ / "resultados"
 SALIDA = RESULTADOS / "figuras"
 
-AZUL = "#1f4e79"
-NARANJA = "#d9822b"
-VERDE = "#2e7d32"
-GRIS = "#7a7a7a"
+# Paleta común con el dashboard (ver paleta.py)
+AZUL = P.VERDE_JD                    # serie principal
+NARANJA = P.ESTRATEGIA["zigzag"]     # serie secundaria / referencia
+VERDE = P.RAMPA_VERDE[3]
+GRIS = P.EJE
+plt.rcParams.update(P.estilo_matplotlib())
 
 # Nombres que se muestran en el reporte
 ETIQUETAS = {
     "greedy": "Planificador",
     "zigzag": "Zigzag (base)",
+    "boustrophedon": "BA* + K-Means",
     "plano": "Plano",
     "colinas": "Medio",
     "montanoso": "Montañoso",
@@ -56,19 +62,19 @@ def orden(bloque: pd.DataFrame) -> list[str]:
         try:
             return (0, float(valor_bruto), nombre)
         except ValueError:
-            orden_manual = {"greedy": 0, "zigzag": 1}
+            orden_manual = {"zigzag": 0, "greedy": 1, "boustrophedon": 2}
             return (1, orden_manual.get(valor_bruto, 99), nombre)
 
     return sorted(variantes, key=llave)
 
 
 def estilo(ax):
-    ax.grid(axis="y", color="#dddddd", linewidth=0.8)
+    ax.grid(axis="y", color=P.REJILLA, linewidth=0.8)
     ax.set_axisbelow(True)
     for lado in ("top", "right"):
         ax.spines[lado].set_visible(False)
-    ax.spines["left"].set_color("#888888")
-    ax.spines["bottom"].set_color("#888888")
+    ax.spines["left"].set_color(P.EJE)
+    ax.spines["bottom"].set_color(P.EJE)
 
 
 def media_error(bloque: pd.DataFrame, metrica: str, ordenados: list[str]):
@@ -89,10 +95,10 @@ def fig_estrategia(df: pd.DataFrame) -> Path:
     costo, err_costo = media_error(bloque, "costo_ha_sembrada", ordenados)
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9, 4), dpi=160)
-    colores = [AZUL, NARANJA]
+    colores = [P.ESTRATEGIA.get(v.split("=")[-1], AZUL) for v in ordenados]
 
     barras = ax1.bar(nombres, ticks, yerr=err_ticks, capsize=5,
-                     color=colores, edgecolor="#333333", linewidth=0.7)
+                     color=colores, edgecolor=P.FONDO, linewidth=1.5)
     ax1.bar_label(barras, fmt="%.0f", fontsize=10, padding=4)
     ax1.set_ylabel("Ticks (1 tick ≈ 5.4 s)")
     ax1.set_title("Tiempo de siembra", fontsize=11)
@@ -100,17 +106,20 @@ def fig_estrategia(df: pd.DataFrame) -> Path:
     estilo(ax1)
 
     barras = ax2.bar(nombres, costo, yerr=err_costo, capsize=5,
-                     color=colores, edgecolor="#333333", linewidth=0.7)
+                     color=colores, edgecolor=P.FONDO, linewidth=1.5)
     ax2.bar_label(barras, fmt="$%.0f", fontsize=10, padding=4)
     ax2.set_ylabel("Costo por hectárea sembrada (MXN)")
     ax2.set_title("Costo", fontsize=11)
     ax2.set_ylim(0, max(costo) * 1.25)
     estilo(ax2)
 
-    ahorro_t = (ticks[1] - ticks[0]) / ticks[1] * 100
-    ahorro_c = (costo[1] - costo[0]) / costo[1] * 100
+    # Compara la estrategia mas rapida contra la ruta base en serpiente
+    base = nombres.index(ETIQUETAS["zigzag"])
+    mejor = min(range(len(nombres)), key=lambda i: ticks[i])
+    ahorro_t = (ticks[base] - ticks[mejor]) / ticks[base] * 100
+    ahorro_c = (costo[base] - costo[mejor]) / costo[base] * 100
     fig.suptitle(
-        f"Planificador vs ruta base: {ahorro_t:.0f}% menos tiempo y "
+        f"{nombres[mejor]} vs ruta base: {ahorro_t:.0f}% menos tiempo y "
         f"{ahorro_c:.1f}% menos costo",
         fontsize=11, y=1.00)
     fig.tight_layout()
@@ -135,7 +144,7 @@ def fig_flota(df: pd.DataFrame) -> Path:
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9, 4), dpi=160)
 
     barras = ax1.bar(nombres, ticks, yerr=err_ticks, capsize=5,
-                     color=AZUL, edgecolor="#333333", linewidth=0.7)
+                     color=AZUL, edgecolor=P.FONDO, linewidth=1.5)
     ax1.bar_label(barras, fmt="%.0f", fontsize=9, padding=4)
     ax1.set_xlabel("Tractores")
     ax1.set_ylabel("Ticks")
@@ -156,7 +165,7 @@ def fig_flota(df: pd.DataFrame) -> Path:
         if total > 0:
             ax2.annotate(f"{int(total)} colisiones", (i, costo[i]),
                          textcoords="offset points", xytext=(0, -18),
-                         ha="center", fontsize=8, color="#b03030")
+                         ha="center", fontsize=8, color="#d03b3b")
 
     ax1.set_xticks(range(len(nombres)))
     ax1.set_xticklabels(nombres)
@@ -182,7 +191,7 @@ def fig_costales(df: pd.DataFrame) -> Path:
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9, 4), dpi=160)
 
     barras = ax1.bar(nombres, costo, yerr=err_costo, capsize=5,
-                     color=AZUL, edgecolor="#333333", linewidth=0.7)
+                     color=AZUL, edgecolor=P.FONDO, linewidth=1.5)
     ax1.bar_label(barras, fmt="$%.0f", fontsize=9, padding=4)
     ax1.set_xlabel("Costales por tanque (1 = 1 ha)")
     ax1.set_ylabel("Costo por hectárea sembrada (MXN)")
@@ -191,11 +200,11 @@ def fig_costales(df: pd.DataFrame) -> Path:
     estilo(ax1)
 
     barras = ax2.bar(nombres, litros, yerr=err_litros, capsize=5,
-                     color=NARANJA, edgecolor="#333333", linewidth=0.7)
+                     color=NARANJA, edgecolor=P.FONDO, linewidth=1.5)
     ax2.bar_label(barras, fmt="%.1f", fontsize=9, padding=4)
-    ax2.axhline(8.6, color="#b03030", linestyle="--", linewidth=1.2)
+    ax2.axhline(8.6, color="#d03b3b", linestyle="--", linewidth=1.2)
     ax2.text(-0.35, 8.6, "8.6 L/ha (literatura)", va="bottom", ha="left",
-             fontsize=8, color="#b03030",
+             fontsize=8, color="#d03b3b",
              bbox=dict(facecolor="white", alpha=0.85, edgecolor="none",
                        pad=1.5))
     ax2.set_xlabel("Costales por tanque (1 = 1 ha)")
@@ -282,10 +291,10 @@ def fig_obstaculos(df: pd.DataFrame) -> Path:
 
     fig, ax = plt.subplots(figsize=(9, 4), dpi=160)
     b1 = ax.bar(x - ancho / 2, por_lote, ancho, label="Por hectárea del lote",
-                color=GRIS, edgecolor="#333333", linewidth=0.7)
+                color=GRIS, edgecolor=P.FONDO, linewidth=1.5)
     b2 = ax.bar(x + ancho / 2, por_sembrada, ancho,
                 label="Por hectárea sembrada", color=AZUL,
-                edgecolor="#333333", linewidth=0.7)
+                edgecolor=P.FONDO, linewidth=1.5)
 
     ax.bar_label(b1, fmt="$%.0f", fontsize=8, padding=3)
     ax.bar_label(b2, fmt="$%.0f", fontsize=8, padding=3)
@@ -322,7 +331,8 @@ def fig_variabilidad(df: pd.DataFrame) -> Path:
         for variante in orden(sub):
             grupos.append(sub[sub["variante"] == variante]["costo_ha_sembrada"].values)
             etiquetas.append(valor(variante))
-            colores.append(AZUL if escenario == "flota" else NARANJA)
+            colores.append(AZUL if escenario == "flota"
+                           else P.ESTRATEGIA.get(variante.split("=")[-1], NARANJA))
 
     fig, ax = plt.subplots(figsize=(9, 3.8), dpi=160)
     caja = ax.boxplot(grupos, patch_artist=True, widths=0.6)
@@ -367,26 +377,27 @@ def fig_mapa() -> Path:
     ultimo = frames[-1]
 
     fig, ax = plt.subplots(figsize=(6.4, 6.0), dpi=160)
-    ax.imshow(elevacion.T, origin="lower", cmap="YlGn", alpha=0.8,
+    ax.imshow(elevacion.T, origin="lower",
+              cmap=LinearSegmentedColormap.from_list("tierra", P.TIERRA),
               extent=(-0.5, elevacion.shape[0] - 0.5,
                       -0.5, elevacion.shape[1] - 0.5))
 
     ys, xs = np.nonzero(sembradas.T)
-    ax.scatter(xs, ys, marker="s", s=70, color="#ffd400",
-               edgecolor="#9c7a00", linewidth=0.4, label="Sembrada", zorder=2)
+    ax.scatter(xs, ys, marker="s", s=70, color=P.RAMPA_VERDE[0],
+               linewidths=0, label="Sembrada", zorder=2)
 
     ys, xs = np.nonzero(obstaculos.T)
-    ax.scatter(xs, ys, marker="o", s=70, color="#2e5d34",
-               edgecolor="#1b3a20", linewidth=0.6, label="Obstáculo (árbol/piedra)",
+    ax.scatter(xs, ys, marker="X", s=60, color=P.TINTA,
+               linewidths=0, label="Obstáculo (árbol/piedra)",
                zorder=3)
 
-    ax.scatter([0], [0], marker="s", s=180, facecolor="none",
-               edgecolor="#0044cc", linewidth=2.2, label="Depósito", zorder=4)
+    ax.scatter([0], [0], marker="s", s=180, facecolor=P.AMARILLO_JD,
+               edgecolor=P.TINTA, linewidth=1.2, label="Depósito", zorder=4)
 
     for i, agente in enumerate(ultimo["agents"]):
         x, y = agente["pos"]
-        ax.scatter([x], [y], s=140, color="#d9822b", edgecolor="black",
-                   linewidth=1.1, zorder=5, label="Tractor" if i == 0 else None)
+        ax.scatter([x], [y], s=140, color=P.tractor(i), edgecolor=P.FONDO,
+                   linewidth=1.6, zorder=5, label=f"Tractor {i + 1}")
 
     ax.set_xlim(-0.5, elevacion.shape[0] - 0.5)
     ax.set_ylim(-0.5, elevacion.shape[1] - 0.5)
