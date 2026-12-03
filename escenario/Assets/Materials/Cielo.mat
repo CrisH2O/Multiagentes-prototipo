@@ -8,7 +8,7 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Cielo
-  m_Shader: {fileID: 4800000, guid: 1552291dd1baa436991bdb7ad004fecc, type: 3}
+  m_Shader: {fileID: 4800000, guid: 6976158bf1d10364c90c7acc178448f2, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
@@ -25,10 +25,24 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _Potencia: 1.8
+    - _Cobertura: 0.5
+    - _EscalaNubes: 1.6
+    - _Exponente: 0.55
+    - _IntensidadSol: 18
+    - _OpacidadNubes: 0.92
+    - _Potencia: 2.2
+    - _Suavidad: 0.28
+    - _TamanoSol: 0.9993
+    - _VelocidadNubes: 0.006
     m_Colors:
-    - _ColorAbajo: {r: 0.45, g: 0.46, b: 0.4, a: 1}
-    - _ColorArriba: {r: 0.16, g: 0.32, b: 0.6, a: 1}
-    - _ColorHorizonte: {r: 0.78, g: 0.86, b: 0.94, a: 1}
+    - _ColorAbajo: {r: 0.4, g: 0.44, b: 0.36, a: 1}
+    - _ColorArriba: {r: 0.13, g: 0.33, b: 0.68, a: 1}
+    - _ColorCenit: {r: 0.17, g: 0.39, b: 0.75, a: 1}
+    - _ColorHorizonte: {r: 0.72, g: 0.82, b: 0.92, a: 1}
+    - _ColorNube: {r: 1, g: 1, b: 1, a: 1}
+    - _ColorNubeSombra: {r: 0.62, g: 0.68, b: 0.78, a: 1}
+    - _ColorSol: {r: 1, g: 0.92, b: 0.78, a: 1}
+    - _ColorSuelo: {r: 0.45, g: 0.5, b: 0.46, a: 1}
+    - _DirSol: {r: 0.4980806, g: 0.58778524, b: -0.6375141, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

@@ -144,6 +144,10 @@ resources/            Enunciado y rúbrica del reto
 
 Requiere Python ≥ 3.11 y `uv` (recomendado) o `pip`.
 
+Para instrucciones detalladas desde la clonación del repositorio, la instalación
+de Unity y Python, hasta la ejecución del simulador 3D, consulta la
+[guía paso a paso](GUIA-EJECUCION.md).
+
 ```bash
 # Entorno
 uv sync
@@ -214,7 +218,7 @@ mapa 2D animado tick a tick y descarga del CSV.
 1. Abrir la carpeta `escenario/` con Unity **6000.6.8f1**.
 2. Abrir `Assets/Scenes/SampleScene.unity`.
 3. Levantar el servidor: `.venv/bin/python Agentes/agentesPrueba.py`
-4. **Play** → elegir terreno, tractores y obstáculos → **Comenzar**.
+4. **Play** → elegir terreno, tractores, estrategia y semilla → **Comenzar**.
 
 La escena 2D sigue disponible como referencia. El escenario principal es ahora **3D**
 (`Assets/Scenes/Campo3D.unity`, 100 ha) y su explicación detallada, criterio por criterio

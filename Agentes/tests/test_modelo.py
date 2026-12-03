@@ -98,8 +98,8 @@ def test_el_plan_se_reparte_entre_los_tractores():
     assert len(planes) == 3
 
 
-@pytest.mark.parametrize("estrategia", ["greedy", "zigzag"])
-def test_ambas_estrategias_cubren_todo(estrategia):
+@pytest.mark.parametrize("estrategia", ["greedy", "zigzag", "boustrophedon"])
+def test_todas_las_estrategias_cubren_todo(estrategia):
     r = agentesPrueba.run_simulation(payload(estrategia=estrategia))
     assert r["metrics"]["remaining_cells"] == 0
 
@@ -143,3 +143,136 @@ def test_consumo_por_hectarea_es_del_orden_real():
     hectareas = unidades.hectareas(400)
     litros_ha = r["metrics"]["total_fuel_consumed"] / hectareas
     assert 8.0 <= litros_ha <= 18.0, f"{litros_ha:.1f} L/ha fuera de rango"
+
+
+# --- Boustrophedon 3D (BA*) ----------------------------------------------
+@pytest.mark.parametrize("terreno", ["plano", "colinas", "montanoso"])
+@pytest.mark.parametrize("n_agentes", [1, 3, 4])
+def test_boustrophedon_3d_cubre_sin_dobles_ni_combustible_negativo(terreno, n_agentes):
+    p = payload(
+        terreno=terreno,
+        n=14,
+        n_agentes=n_agentes,
+        obstaculos=20,
+        semilla=3,
+        costales=0.5,
+        estrategia="boustrophedon",
+    )
+    r = agentesPrueba.run_simulation(p)
+    assert r["metrics"]["remaining_cells"] == 0
+
+    sembradas = [
+        (c["x"], c["y"])
+        for f in r["frames"] for c in f["planted_cells"]
+    ]
+    assert len(sembradas) == len(set(sembradas))
+
+    obstaculos = {(o["x"], o["y"]) for o in r["obstacles"]}
+    for frame in r["frames"]:
+        for ag in frame["agents"]:
+            assert ag["fuel"] >= 0
+            assert tuple(ag["pos"]) not in obstaculos
+
+    assert all(a["state"] == "TERMINADO" for a in r["frames"][-1]["agents"])
+
+
+def test_boustrophedon_3d_evita_cresta_empinada_en_astar():
+    """A* 3D debe preferir rodear una loma muy alta en lugar de escalarla."""
+    from boustrophedon3d import BAStar3DPlanner
+
+    n = 7
+    elev = [[0.1 for _ in range(n)] for _ in range(n)]
+    obs = [[0 for _ in range(n)] for _ in range(n)]
+    # Colocar una cresta empinada en la línea recta entre (0, 3) y (6, 3)
+    for x in range(1, 6):
+        elev[x][3] = 1.0
+        elev[x][2] = 0.9
+
+    planner = BAStar3DPlanner(
+        width=n,
+        height=n,
+        elevation=elev,
+        obstacles=obs,
+        difficulty=3.0,
+        depot=(0, 3),
+        elevation_scale=4.0,
+    )
+    for x in range(n):
+        for y in range(n):
+            planner.register_tile((x, y))
+
+    ruta = planner.astar_3d((0, 3), (6, 3), restrict_to_M=True, allow_diagonal=True)
+    assert ruta is not None
+    # No debe pasar por la cima (3, 3) cuando hay un valle plano por y=4..5
+    assert (3, 3) not in ruta
+
+
+def test_boustrophedon_3d_respeta_max_slope():
+    """Celdas separadas por una pendiente mayor a max_slope no se cruzan."""
+    n = 8
+    elev = [[0.0 if x < 4 else 1.0 for _ in range(n)] for x in range(n)]
+    obs = [[0 for _ in range(n)] for _ in range(n)]
+    p = payload(n=n, n_agentes=1, obstaculos=0, estrategia="boustrophedon")
+    p["elevation_map"] = elev
+    p["obstacle_map"] = obs
+    p["max_slope"] = 0.5  # salto de 1.0 entre x=3 y x=4 es intransitable
+
+    r = agentesPrueba.run_simulation(p)
+    assert r["metrics"]["remaining_cells"] == 0
+    for frame in r["frames"]:
+        for ag in frame["agents"]:
+            assert ag["pos"][0] < 4
+
+
+def test_boustrophedon_kmeans_divide_terreno_y_asigna_inicios_en_orilla():
+    """Con >1 tractor, K-Means particiona el campo y cada tractor inicia en la orilla de su cluster."""
+    p = payload(
+        terreno="colinas",
+        n=16,
+        n_agentes=3,
+        obstaculos=15,
+        semilla=2,
+        estrategia="boustrophedon",
+    )
+    r = agentesPrueba.run_simulation(p)
+    assert r["metrics"]["remaining_cells"] == 0
+    assert len(r["cluster_sizes"]) == 3
+    assert all(sz > 0 for sz in r["cluster_sizes"])
+
+    starts = [tuple(s) for s in r["start_positions"]]
+    assert len(starts) == len(set(starts))  # posiciones iniciales distintas
+    for sx, sy in starts:
+        assert sx in (0, 15) or sy in (0, 15)  # todos en la orilla del terreno
+
+
+def test_boustrophedon_un_tractor_no_usa_kmeans_e_inicia_en_deposito():
+    """Con 1 tractor, inicia en depot_pos sin dividir en clusters."""
+    p = payload(n=10, n_agentes=1, obstaculos=5, estrategia="boustrophedon")
+    r = agentesPrueba.run_simulation(p)
+    assert r["metrics"]["remaining_cells"] == 0
+    assert r["start_positions"] == [p["depot_pos"]]
+    assert "cluster_sizes" not in r
+
+
+def test_boustrophedon_kmeans_flota_grande_con_clusters_interiores_y_recarga():
+    """Con 6 tractores (clusters interiores posibles) y tanque pequeño, todos recargan en depot y terminan."""
+    p = payload(
+        terreno="montanoso",
+        n=16,
+        n_agentes=6,
+        obstaculos=20,
+        semilla=5,
+        costales=0.25,
+        estrategia="boustrophedon",
+    )
+    r = agentesPrueba.run_simulation(p)
+    assert r["metrics"]["remaining_cells"] == 0
+    assert len(r["cluster_sizes"]) == 6
+    starts = [tuple(s) for s in r["start_positions"]]
+    assert len(starts) == len(set(starts))
+    for sx, sy in starts:
+        assert sx in (0, 15) or sy in (0, 15)
+    assert all(a["fuel"] >= 0 for f in r["frames"] for a in f["agents"])
+    assert all(a["state"] == "TERMINADO" for a in r["frames"][-1]["agents"])
+
+

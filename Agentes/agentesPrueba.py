@@ -10,7 +10,13 @@ import time
 import traceback
 from urllib.parse import parse_qs, urlparse
 
+from boustrophedon3d import (
+    BAStar3DPlanner,
+    assign_border_starts,
+    kmeans_partition_2d,
+)
 import escenarios
+import relieve
 import unidades
 
 
@@ -48,11 +54,12 @@ def repartir_plan(plan, n_agentes):
 
 
 class TractorAgent:
-    def __init__(self, model, identifier, depot):
+    def __init__(self, model, identifier, depot, start_pos=None, assigned_cluster=None):
         self.model = model
         self.id = identifier
-        self.position = depot
-        self.depot_pos = depot
+        self.start_pos = tuple(start_pos) if start_pos is not None else tuple(depot)
+        self.position = self.start_pos
+        self.depot_pos = tuple(depot)
         self.max_fuel = model.max_fuel
         self.fuel = model.max_fuel
         self.max_seeds = model.max_seeds
@@ -69,6 +76,18 @@ class TractorAgent:
         # Supervisión en vivo: pausa ordenada desde la API (servidor_vivo.py)
         self.estado_previo = None
         self.motivo_pausa = None
+        # Estado para la estrategia "boustrophedon" (BA* 3D + clusters K-Means)
+        self.ba_mode = "BM"
+        self.ba_path = deque()
+        self.ba_region_id = identifier + 1
+        self.return_path = deque()
+        self.wait_ticks = 0
+        self.initial_cluster = (
+            set(assigned_cluster) if assigned_cluster is not None else None
+        )
+        self.assigned_cluster = (
+            set(assigned_cluster) if assigned_cluster is not None else None
+        )
 
     def pausar(self, motivo):
         """Detiene al tractor en su celda. Devuelve False si no se puede."""
@@ -102,6 +121,10 @@ class TractorAgent:
         return self.position
 
     def move_cost(self, origin, destination):
+        step_dist = math.hypot(
+            destination[0] - origin[0],
+            destination[1] - origin[1],
+        )
         difference = (
             self.model.elevation[destination[0]][destination[1]]
             - self.model.elevation[origin[0]][origin[1]]
@@ -110,8 +133,8 @@ class TractorAgent:
             cost = 1.0 + difference * 0.5 * self.model.difficulty
         else:
             cost = max(0.5, 1.0 + difference * 0.2)
-        # Convierte el costo abstracto a litros reales por paso
-        return round(cost * self.model.fuel_por_paso, 4)
+        # Convierte el costo abstracto a litros reales por paso (escala si es diagonal)
+        return round(cost * step_dist * self.model.fuel_por_paso, 4)
 
     def find_next_step(self, condition):
         occupied = {
@@ -171,8 +194,316 @@ class TractorAgent:
             return
         if self.model.estrategia == "zigzag":
             self._step_zigzag()
+        elif self.model.estrategia == "boustrophedon":
+            self._step_boustrophedon()
         else:
             self._step_greedy()
+
+    def _occupied_cells(self):
+        return {
+            agent.pos
+            for agent in self.model.agents
+            if agent is not self
+            and agent.pos != self.depot_pos
+            and agent.state != "TERMINADO"
+        }
+
+    def _active_cluster(self):
+        """Devuelve las celdas pendientes del cluster K-Means asignado, o None si ya acabó."""
+        if self.assigned_cluster is None:
+            return None
+        self.assigned_cluster = {
+            c
+            for c in self.assigned_cluster
+            if self.model.seeded[c[0]][c[1]] == 0
+        }
+        if not self.assigned_cluster:
+            # Cluster completado: pasar a modo cooperativo ayudando al resto del campo
+            self.assigned_cluster = None
+            return None
+        return self.assigned_cluster
+
+    def _can_plant_here(self, pos, active_cluster):
+        if self.model.seeded[pos[0]][pos[1]] != 0:
+            return False
+        if active_cluster is not None and pos not in active_cluster:
+            return False
+        return True
+
+    def _register_if_covered(self, planner, pos):
+        if pos == self.depot_pos or self.model.seeded[pos[0]][pos[1]] != 0:
+            planner.register_tile(pos, self.ba_region_id)
+
+    def _step_boustrophedon(self):
+        """Siembra cooperativa con BA* 3D (K-Means por cluster + Boustrophedon + A* 3D + A*SPT)."""
+        if self.state == "TERMINADO":
+            return
+        if self.model.remaining_to_seed <= 0:
+            self.state = "TERMINADO"
+            return
+
+        planner = self.model.ba_planner
+        occupied = self._occupied_cells()
+        active_cluster = self._active_cluster()
+
+        distance = (
+            abs(self.pos[0] - self.depot_pos[0])
+            + abs(self.pos[1] - self.depot_pos[1])
+        )
+        safe_return_fuel = (
+            (distance + 3)
+            * (1.0 + 0.5 * self.model.difficulty)
+            * self.model.fuel_por_paso
+        )
+
+        if self.seeds <= 0 or self.fuel <= safe_return_fuel:
+            if self.state != "RECARGANDO":
+                self.state = "RECARGANDO"
+                self.ba_path.clear()
+                self.return_path.clear()
+                self.target_pos = None
+
+        if self.state == "RECARGANDO":
+            if self.pos == self.depot_pos:
+                self.fuel = self.max_fuel
+                self.seeds = self.max_seeds
+                self.state = "SEMBRANDO"
+                self.ba_mode = "BM"
+                self.ba_path.clear()
+                self.return_path.clear()
+                self.target_pos = None
+                self.wait_ticks = 0
+                return
+
+            if not self.return_path:
+                path = planner.astar_3d(
+                    self.pos,
+                    self.depot_pos,
+                    restrict_to_M=False,
+                    occupied=occupied,
+                    allow_diagonal=True,
+                )
+                if not path and occupied:
+                    path = planner.astar_3d(
+                        self.pos,
+                        self.depot_pos,
+                        restrict_to_M=False,
+                        occupied=None,
+                        allow_diagonal=True,
+                    )
+                if path and len(path) > 1:
+                    self.return_path = deque(path[1:])
+
+            if self.return_path:
+                nxt = self.return_path[0]
+                if nxt != self.depot_pos and nxt in occupied:
+                    self.wait_ticks += 1
+                    if self.wait_ticks >= 2:
+                        alt = planner.astar_3d(
+                            self.pos,
+                            self.depot_pos,
+                            restrict_to_M=False,
+                            occupied=occupied,
+                            allow_diagonal=True,
+                        )
+                        if alt and len(alt) > 1:
+                            self.return_path = deque(alt[1:])
+                            nxt = self.return_path[0]
+                        elif self.wait_ticks < 4:
+                            return
+                        # Si wait_ticks >= 4 en corredor de 1 celda, avanzar para romper bloqueo
+                    else:
+                        return
+                self.return_path.popleft()
+                self.wait_ticks = 0
+                self.execute_move(nxt)
+                self._register_if_covered(planner, self.pos)
+            return
+
+        # Sembrar celda actual si corresponde al cluster activo (o en modo cooperativo)
+        if self._can_plant_here(self.pos, active_cluster):
+            self.plant(self.pos)
+            planner.register_tile(self.pos, self.ba_region_id)
+            active_cluster = self._active_cluster()
+            if self.model.remaining_to_seed <= 0:
+                self.state = "TERMINADO"
+                return
+
+        if self.seeds <= 0 or self.fuel <= safe_return_fuel:
+            return
+
+        # Modo BACKTRACK: seguir la ruta suavizada A*SPT 3D hacia s_sp o entrada al cluster
+        if self.ba_mode == "BACKTRACK":
+            target_valid = self.target_pos is not None and (
+                (
+                    self.model.seeded[self.target_pos[0]][self.target_pos[1]] == 0
+                    and (active_cluster is None or self.target_pos in active_cluster)
+                )
+                or planner.tile_has_valid_bm_move(
+                    self.target_pos, self.model.seeded, allowed_cells=active_cluster
+                )
+            )
+            if not target_valid:
+                # Otro tractor ya cubrió esa zona o terminó el cluster: reevaluar
+                self.ba_mode = "BM"
+                self.ba_path.clear()
+                self.target_pos = None
+                self.wait_ticks = 0
+            elif self.ba_path:
+                nxt = self.ba_path[0]
+                if nxt != self.depot_pos and nxt in occupied:
+                    self.wait_ticks += 1
+                    if self.wait_ticks >= 2:
+                        # Replanificar el tramo restante alrededor del tractor bloqueante
+                        replan = planner.astar_3d(
+                            self.pos,
+                            self.target_pos,
+                            restrict_to_M=True,
+                            occupied=occupied,
+                            allow_diagonal=True,
+                        )
+                        req_in_M = True
+                        if not replan:
+                            replan = planner.astar_3d(
+                                self.pos,
+                                self.target_pos,
+                                restrict_to_M=False,
+                                occupied=occupied,
+                                allow_diagonal=True,
+                            )
+                            req_in_M = False
+                        if replan and len(replan) > 1:
+                            smoothed = planner.smooth_path_aspt_3d(
+                                replan, require_in_M=req_in_M, occupied=occupied
+                            )
+                            expanded = planner.expand_smoothed_path(
+                                smoothed, require_in_M=req_in_M, occupied=occupied
+                            )
+                            if len(expanded) > 1:
+                                self.ba_path = deque(expanded[1:])
+                                nxt = self.ba_path[0]
+                            else:
+                                return
+                        else:
+                            # Si el corredor está cerrado temporalmente, reevaluar otro s_sp
+                            self.ba_mode = "BM"
+                            self.ba_path.clear()
+                            self.target_pos = None
+                            self.wait_ticks = 0
+                            return
+                    else:
+                        return
+
+                self.ba_path.popleft()
+                self.wait_ticks = 0
+                self.execute_move(nxt)
+                if self._can_plant_here(self.pos, active_cluster):
+                    self.plant(self.pos)
+                    planner.register_tile(self.pos, self.ba_region_id)
+                    if self.model.remaining_to_seed <= 0:
+                        self.state = "TERMINADO"
+                        return
+                else:
+                    self._register_if_covered(planner, self.pos)
+                if not self.ba_path:
+                    self.ba_mode = "BM"
+                    self.target_pos = None
+                    self.ba_region_id = planner.next_region_id()
+                return
+            else:
+                self.ba_mode = "BM"
+                self.target_pos = None
+                self.ba_region_id = planner.next_region_id()
+
+        # Modo BM (Algoritmo 3): barrido Boustrophedon N -> S -> E -> W dentro del cluster activo
+        claimed = {
+            agent.target_pos
+            for agent in self.model.agents
+            if agent is not self
+            and agent.state == "SEMBRANDO"
+            and agent.target_pos is not None
+        }
+        nxt = planner.choose_bm_step(
+            self.pos,
+            self.model.seeded,
+            occupied=occupied,
+            claimed=claimed,
+            allowed_cells=active_cluster,
+        )
+        if nxt is not None:
+            self.target_pos = nxt
+            self.wait_ticks = 0
+            self.execute_move(nxt)
+            if self._can_plant_here(self.pos, active_cluster):
+                self.plant(self.pos)
+                planner.register_tile(self.pos, self.ba_region_id)
+                if self.model.remaining_to_seed <= 0:
+                    self.state = "TERMINADO"
+            else:
+                self._register_if_covered(planner, self.pos)
+            return
+
+        # Punto crítico s_cp alcanzado -> Pasos 3–8 del Algoritmo 5 (Backtracking BA* 3D)
+        other_positions = [
+            agent.pos
+            for agent in self.model.agents
+            if agent is not self and agent.state != "TERMINADO"
+        ]
+        s_sp, steps = planner.select_best_backtracking_point(
+            self.pos,
+            self.model.seeded,
+            occupied=occupied,
+            claimed_targets=claimed,
+            other_positions=other_positions,
+            allowed_cells=active_cluster,
+        )
+        if s_sp is None:
+            # Respaldo seguro si quedan celdas por cubrir fuera de M
+            next_pos = self.find_next_step(
+                lambda position: self.model.seeded[position[0]][position[1]] == 0
+                and (active_cluster is None or position in active_cluster)
+            )
+            if next_pos is None and active_cluster is not None:
+                next_pos = self.find_next_step(
+                    lambda position: self.model.seeded[position[0]][position[1]] == 0
+                )
+            if next_pos is not None:
+                self.execute_move(next_pos)
+                if self._can_plant_here(self.pos, active_cluster):
+                    self.plant(self.pos)
+                    planner.register_tile(self.pos, self.ba_region_id)
+                    if self.model.remaining_to_seed <= 0:
+                        self.state = "TERMINADO"
+                else:
+                    self._register_if_covered(planner, self.pos)
+            return
+
+        if not steps:
+            # s_sp coincide con la posición actual (vecino temporalmente ocupado)
+            return
+
+        self.ba_mode = "BACKTRACK"
+        self.target_pos = s_sp
+        self.ba_path = deque(steps)
+
+        # Dar el primer paso de backtracking en este mismo tick si está libre
+        first = self.ba_path[0]
+        if first == self.depot_pos or first not in occupied:
+            self.ba_path.popleft()
+            self.wait_ticks = 0
+            self.execute_move(first)
+            if self._can_plant_here(self.pos, active_cluster):
+                self.plant(self.pos)
+                planner.register_tile(self.pos, self.ba_region_id)
+                if self.model.remaining_to_seed <= 0:
+                    self.state = "TERMINADO"
+                    return
+            else:
+                self._register_if_covered(planner, self.pos)
+            if not self.ba_path:
+                self.ba_mode = "BM"
+                self.target_pos = None
+                self.ba_region_id = planner.next_region_id()
 
     def _step_zigzag(self):
         """Sigue el recorrido en serpiente asignado."""
@@ -330,6 +661,9 @@ class FarmingModel:
         self.estrategia = parameters.get("estrategia", "greedy")
         self.elevation = parameters["elevation_map"]
         self.obstacles = parameters["obstacle_map"]
+        self.elevation_scale = float(parameters.get("elevation_scale", 2.0))
+        self.max_slope = parameters.get("max_slope", None)
+        self.ba_cost_mode = str(parameters.get("ba_cost_mode", "aspt"))
         self.depot = tuple(parameters["depot_pos"])
         self.obstacles[self.depot[0]][self.depot[1]] = 0
         self.seeded = [
@@ -353,10 +687,62 @@ class FarmingModel:
             self.planes_zigzag = repartir_plan(
                 plan_zigzag(self), parameters["n_agents"]
             )
+        # Planificador BA* 3D compartido por la flota cuando estrategia == "boustrophedon"
+        self.ba_planner = None
+        self.ba_clusters = []
+        self.ba_centroids = []
+        self.ba_starts = []
+        n_agents = int(parameters["n_agents"])
+
+        if self.estrategia == "boustrophedon":
+            self.ba_planner = BAStar3DPlanner(
+                width=self.width,
+                height=self.height,
+                elevation=self.elevation,
+                obstacles=self.obstacles,
+                difficulty=self.difficulty,
+                depot=self.depot,
+                elevation_scale=self.elevation_scale,
+                max_slope=self.max_slope,
+                cost_mode=self.ba_cost_mode,
+            )
+            if n_agents > 1:
+                plantable = [
+                    (x, y)
+                    for x in range(self.width)
+                    for y in range(self.height)
+                    if self.seeded[x][y] == 0
+                ]
+                self.ba_clusters, self.ba_centroids = kmeans_partition_2d(
+                    plantable, n_agents, seed=42
+                )
+                self.ba_starts = assign_border_starts(
+                    self.ba_clusters,
+                    self.ba_centroids,
+                    width=self.width,
+                    height=self.height,
+                    obstacles=self.obstacles,
+                    reachable=reachable,
+                    depot=self.depot,
+                )
 
         self.agents = [
-            TractorAgent(self, index, self.depot)
-            for index in range(parameters["n_agents"])
+            TractorAgent(
+                self,
+                index,
+                self.depot,
+                start_pos=(
+                    self.ba_starts[index]
+                    if self.ba_starts and index < len(self.ba_starts)
+                    else self.depot
+                ),
+                assigned_cluster=(
+                    self.ba_clusters[index]
+                    if self.ba_clusters and index < len(self.ba_clusters)
+                    else None
+                ),
+            )
+            for index in range(n_agents)
         ]
         self.current_tick_planted = []
         self.frames = []
@@ -509,6 +895,13 @@ class FarmingModel:
                     and neighbor not in visited
                     and not self.is_obstacle(neighbor)
                 ):
+                    if self.max_slope is not None:
+                        slope = abs(
+                            self.elevation[neighbor[0]][neighbor[1]]
+                            - self.elevation[current[0]][current[1]]
+                        )
+                        if slope > self.max_slope:
+                            continue
                     visited.add(neighbor)
                     queue.append(neighbor)
         return visited
@@ -544,6 +937,9 @@ def parametros_desde_payload(payload):
         "fuel_por_paso": float(payload.get("fuel_por_paso",
                                            unidades.LITROS_POR_CELDA)),
         "estrategia": str(payload.get("estrategia", "greedy")),
+        "elevation_scale": float(payload.get("elevation_scale", 2.0)),
+        "max_slope": payload.get("max_slope", None),
+        "ba_cost_mode": str(payload.get("ba_cost_mode", "aspt")),
     }
 
 
@@ -567,7 +963,7 @@ def run_simulation(payload):
         ),
         "remaining_cells": model.remaining_to_seed,
     }
-    return {
+    result = {
         "status": "success",
         "depot_pos": list(model.depot),
         "metrics": metrics,
@@ -579,6 +975,13 @@ def run_simulation(payload):
             if model.is_obstacle((x, y))
         ],
     }
+    if model.estrategia == "boustrophedon":
+        # Solo BA* reparte posiciones iniciales distintas del depósito; para
+        # greedy y zigzag la respuesta se mantiene idéntica a main.
+        result["start_positions"] = [list(agent.start_pos) for agent in model.agents]
+    if model.ba_clusters:
+        result["cluster_sizes"] = [len(c) for c in model.ba_clusters]
+    return result
 
 
 class SimulationHTTPRequestHandler(BaseHTTPRequestHandler):
@@ -589,6 +992,14 @@ class SimulationHTTPRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def respond_bytes(self, status, body, content_type):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(body)
 
@@ -614,6 +1025,19 @@ class SimulationHTTPRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         ruta = urlparse(self.path)
 
+        if ruta.path == "/heightmap":
+            try:
+                consulta = parse_qs(ruta.query)
+                terreno = consulta.get("terreno", ["colinas"])[0]
+                semilla = int(consulta.get("semilla", ["3"])[0])
+                alturas = relieve.generar_mapa_alturas(terreno, semilla)
+                self.respond_bytes(
+                    200, relieve.alturas_a_png(alturas), "image/png"
+                )
+            except (ValueError, KeyError) as error:
+                self.respond(400, {"status": "error", "message": str(error)})
+            return
+
         if ruta.path == "/payload":
             global ULTIMO_PAYLOAD
 
@@ -635,8 +1059,11 @@ class SimulationHTTPRequestHandler(BaseHTTPRequestHandler):
                 agentes = int(consulta.get("agentes", ["3"])[0])
                 estrategia = consulta.get("estrategia", ["greedy"])[0]
                 costales = float(consulta.get("costales", ["16"])[0])
-                obstaculos = int(consulta.get("obstaculos", ["140"])[0])
                 semilla = int(consulta.get("semilla", ["3"])[0])
+                obstaculos = int(consulta.get(
+                    "obstaculos",
+                    [str(escenarios.obstaculos_para_semilla(semilla))],
+                )[0])
 
                 payload = escenarios.construir_payload(
                     terreno=terreno,

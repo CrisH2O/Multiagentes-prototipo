@@ -2,15 +2,11 @@ using UnityEngine;
 
 /// <summary>
 /// Menu inicial de la escena 3D, equivalente al de la version 2D:
-/// elegir terreno, cantidad de tractores, estrategia, cantidad de obstaculos
-/// y semilla de generacion antes de simular.
+/// elegir terreno, cantidad de tractores, estrategia y semilla.
 ///
-/// Mientras el menu esta visible, la simulacion no corre. Al presionar
-/// "Iniciar" se activa el terreno elegido y se pide a Python el payload
-/// correspondiente (incluidos los obstaculos y la semilla).
-///
-/// En modo EnVivo, "Iniciar" crea una sesion en la API (requiere un token de
-/// supervisor) y "Ver sesion activa" sigue la que ya este corriendo.
+/// La semilla define la topografia del terreno y la cantidad de obstaculos
+/// (de 1 a 60). El relieve se reconstruye al iniciar con el heightmap que
+/// genera el servidor para esa semilla (RelieveTerreno).
 /// </summary>
 public class Menu3D : MonoBehaviour
 {
@@ -19,13 +15,21 @@ public class Menu3D : MonoBehaviour
 
     private readonly string[] etiquetasTerreno = { "Plano", "Colinas", "Montañoso" };
     private readonly string[] clavesTerreno = { "plano", "colinas", "montanoso" };
-    private readonly string[] etiquetasEstrategia = { "Planificador", "Zigzag" };
-    private readonly string[] clavesEstrategia = { "greedy", "zigzag" };
+    private readonly string[] etiquetasEstrategia = { "Planificador", "Zigzag", "BA* 3D" };
+    private readonly string[] clavesEstrategia = { "greedy", "zigzag", "boustrophedon" };
+
+    // Heightmap y altura real (metros) de cada terreno, en el mismo orden
+    // que etiquetasTerreno.
+    private static readonly string[] archivosHeightmap =
+    {
+        "heightmap_plano.png",
+        "heightmap_colinas.png",
+        "heightmap_montanoso.png"
+    };
 
     private int terrenoElegido = 1;
     private int agentes = 3;
     private int estrategiaElegida;
-    private string textoObstaculos = "0";
     private string textoSemilla = "3";
     private float ultimoInicio = -10f;
     private string aviso;
@@ -40,24 +44,9 @@ public class Menu3D : MonoBehaviour
 
     void Start()
     {
-        ActivarTerreno();
+        GenerarRelieves();
 
         string[] argumentos = System.Environment.GetCommandLineArgs();
-
-        // Para pruebas automaticas
-        if (System.Array.IndexOf(argumentos, "-conobstaculos") >= 0)
-        {
-            textoObstaculos = "140";
-        }
-
-        int posObstaculos = System.Array.IndexOf(argumentos, "-obstaculos");
-
-        if (posObstaculos >= 0 && posObstaculos + 1 < argumentos.Length &&
-            int.TryParse(argumentos[posObstaculos + 1], out int numObstaculos))
-        {
-            textoObstaculos = Mathf.Clamp(numObstaculos, 0, 300).ToString();
-        }
-
         int posSemilla = System.Array.IndexOf(argumentos, "-semilla");
 
         if (posSemilla >= 0 && posSemilla + 1 < argumentos.Length &&
@@ -65,6 +54,8 @@ public class Menu3D : MonoBehaviour
         {
             textoSemilla = Mathf.Clamp(numSemilla, 0, 999).ToString();
         }
+
+        ActivarTerreno();
 
         if (System.Array.IndexOf(argumentos, "-autoiniciar") >= 0)
         {
@@ -84,6 +75,26 @@ public class Menu3D : MonoBehaviour
         Application.Quit(0);
     }
 
+    /// <summary>
+    /// Reconstruye los tres terrenos con su altura real. Sin esto el campo
+    /// se ve plano: el TerrainData original solo tiene 8 m de alto.
+    /// </summary>
+    private void GenerarRelieves()
+    {
+        if (terrenos == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < terrenos.Length && i < archivosHeightmap.Length; i++)
+        {
+            RelieveTerreno.Aplicar(
+                terrenos[i], archivosHeightmap[i],
+                RelieveTerreno.AlturaPara(clavesTerreno[i])
+            );
+        }
+    }
+
     private void ActivarTerreno()
     {
         if (terrenos == null)
@@ -97,6 +108,11 @@ public class Menu3D : MonoBehaviour
             {
                 terrenos[i].gameObject.SetActive(i == terrenoElegido);
             }
+        }
+
+        if (terrenos != null && terrenoElegido < terrenos.Length)
+        {
+            RelieveTerreno.AjustarDecoracion(terrenos[terrenoElegido]);
         }
     }
 
@@ -160,13 +176,14 @@ public class Menu3D : MonoBehaviour
             ? terrenos[terrenoElegido]
             : null;
 
+        int semilla = Semilla();
+
         simulacion.IniciarCon(
             clavesTerreno[terrenoElegido],
             agentes,
             clavesEstrategia[estrategiaElegida],
-            Obstaculos(),
-            Semilla(),
-            reemplazar
+            ObstaculosParaSemilla(semilla),
+            semilla
         );
     }
 
@@ -192,8 +209,8 @@ public class Menu3D : MonoBehaviour
             return;
         }
 
-        float ancho = 440f;
-        float alto = EnVivo ? 660f : 580f;
+        float ancho = 460f;
+        float alto = 440f;
         var panel = new Rect(
             (Screen.width - ancho) / 2f, (Screen.height - alto) / 2f, ancho, alto
         );
@@ -212,7 +229,7 @@ public class Menu3D : MonoBehaviour
 
         for (int i = 0; i < etiquetasTerreno.Length; i++)
         {
-            var rect = new Rect(x + i * 126f, y, 118f, 32f);
+            var rect = new Rect(x + i * 140f, y, 132f, 32f);
             string etiqueta = terrenoElegido == i
                 ? "> " + etiquetasTerreno[i] + " <"
                 : etiquetasTerreno[i];
@@ -252,7 +269,7 @@ public class Menu3D : MonoBehaviour
 
         for (int i = 0; i < etiquetasEstrategia.Length; i++)
         {
-            var rect = new Rect(x + i * 194f, y, 186f, 32f);
+            var rect = new Rect(x + i * 140f, y, 132f, 32f);
             string etiqueta = estrategiaElegida == i
                 ? "> " + etiquetasEstrategia[i] + " <"
                 : etiquetasEstrategia[i];
@@ -265,31 +282,8 @@ public class Menu3D : MonoBehaviour
 
         y += 42f;
 
-        // --- Obstaculos ---
-        GUI.Label(
-            new Rect(x, y, ancho - 48f, 22f),
-            "OBSTÁCULOS (0 a 300)"
-        );
-
-        y += 24f;
-
-        textoObstaculos = CampoNumero(
-            new Rect(x, y, 120f, 30f), textoObstaculos, 3
-        );
-
-        GUI.Label(
-            new Rect(x + 130f, y, ancho - 178f, 30f),
-            Obstaculos() == 0 ? "campo completo" : "árboles y rocas"
-        );
-
-        y += 40f;
-
-        // --- Semilla de generacion ---
-        GUI.Label(
-            new Rect(x, y, ancho - 48f, 22f),
-            "SEMILLA DE OBSTÁCULOS (0 a 999)"
-        );
-
+        // --- Semilla: define topografia y cantidad de obstaculos ---
+        GUI.Label(new Rect(x, y, ancho - 48f, 22f), "SEMILLA (0 a 999)");
         y += 24f;
 
         textoSemilla = CampoNumero(
@@ -301,7 +295,14 @@ public class Menu3D : MonoBehaviour
             textoSemilla = Random.Range(0, 1000).ToString();
         }
 
-        y += 44f;
+        y += 34f;
+
+        GUI.Label(
+            new Rect(x, y, ancho - 48f, 22f),
+            "OBSTÁCULOS: " + ObstaculosParaSemilla(Semilla()) + " (según semilla)"
+        );
+
+        y += 40f;
 
         // --- Iniciar ---
         if (EnVivo)
@@ -382,18 +383,21 @@ public class Menu3D : MonoBehaviour
         return soloDigitos;
     }
 
-    private int Obstaculos()
-    {
-        return int.TryParse(textoObstaculos, out int valor)
-            ? Mathf.Clamp(valor, 0, 300)
-            : 0;
-    }
-
     private int Semilla()
     {
         return int.TryParse(textoSemilla, out int valor)
             ? Mathf.Clamp(valor, 0, 999)
             : 3;
+    }
+
+    /// <summary>
+    /// Misma regla que escenarios.obstaculos_para_semilla: 1 a 60
+    /// obstaculos deterministas para cada semilla.
+    /// </summary>
+    public static int ObstaculosParaSemilla(int semilla)
+    {
+        long mezcla = ((long)semilla * 2654435761L + 1013904223L) & 0x7FFFFFFFL;
+        return 1 + (int)(mezcla % 60L);
     }
 
     /// <summary>Selector [-] valor [+] que modifica una variable.</summary>
